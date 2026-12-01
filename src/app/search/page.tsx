@@ -8,6 +8,7 @@ import PopularSearches from "@/components/PopularSearches";
 import BooleanSearchInput from "@/components/BooleanSearchInput";
 import { parseLaws, LAW_MAP, getSectionCategory, initCategoryCache, compareSections, normalizeLawName } from "@/utils/lawParser";
 import { thaiToArabic } from "@/components/law-mate/utils/textUtils";
+import { parseDecisionNumber } from "@/utils/decisionNumber";
 import { unstable_cache } from "next/cache";
 
 export const dynamic = "force-dynamic";
@@ -77,9 +78,25 @@ const getCachedLawAggregations = unstable_cache(
   { revalidate: 3600, tags: ['laws-aggregation'] }
 );
 
+// ฟิลด์ที่หน้ารายการผลลัพธ์แสดงจริง — ไม่ดึง longSummary/notes ฯลฯ มาทุกแถว (ข้อความยาว ทำให้ช้าเมื่อดึงผ่านเครือข่ายจาก Turso)
+const RESULT_SELECT = {
+  id: true,
+  decisionNumber: true,
+  decisionYear: true,
+  parties: true,
+  shortSummary: true,
+  law: true,
+} as const;
+
 function buildBaseCondition(term: string) {
   const cleanTerm = term.replace(/^"|"$/g, "").trim();
   if (!cleanTerm) return {};
+
+  // พิมพ์เลขฎีกาเต็มรูปแบบ (เช่น 5744/2531) → ค้นแบบเท่ากับผ่าน unique index แทน LIKE '%…%' 5 คอลัมน์
+  // (LIKE ใช้ index ไม่ได้ ต้องไล่อ่านทั้งตารางรวมข้อความยาว จึงช้ามากเมื่อเลขนั้นไม่มี/ข้อมูลเยอะ)
+  const exactNumber = parseDecisionNumber(cleanTerm);
+  if (exactNumber) return { decisionNumber: exactNumber };
+
   return {
     OR: [
       { decisionNumber: { contains: cleanTerm } },
@@ -157,6 +174,9 @@ export default async function SearchPage({
   }
 
   const isWhereClauseEmpty = Object.keys(whereClause).length === 0;
+
+  // ผู้ใช้ค้นด้วยเลขฎีกาเต็มรูปแบบ — ใช้แสดงข้อความ/ปุ่มไปเว็บศาลฎีกา เมื่อไม่พบในฐานข้อมูล
+  const lookupNumber = q ? parseDecisionNumber(q) : null;
 
   // Fetch results based on tab
   let results: any[] = [];
@@ -272,6 +292,7 @@ export default async function SearchPage({
           id: { in: matchingIds },
           ...whereClause 
         },
+        select: RESULT_SELECT,
         orderBy: { decisionYear: "desc" },
       });
     }
@@ -286,6 +307,7 @@ export default async function SearchPage({
   } else {
     results = await prisma.decision.findMany({
       where: whereClause,
+      select: RESULT_SELECT,
       orderBy: { decisionYear: "desc" },
       take: 50,
     });
@@ -359,10 +381,22 @@ export default async function SearchPage({
           <div className="bg-white p-12 rounded-2xl border border-slate-200 text-center shadow-sm">
             <Search className="w-12 h-12 text-slate-300 mx-auto mb-4" />
             <h3 className="text-lg font-medium text-slate-900">ไม่พบข้อมูล</h3>
-            <p className="text-slate-500 mt-1">ลองเปลี่ยนคำค้นหา หรือนำเข้าข้อมูล HTML ทางหน้า Admin</p>
-            <Link href="/admin/import" className="inline-block mt-4 text-accent hover:underline">
-              ไปที่หน้านำเข้าข้อมูล
-            </Link>
+            {!tab && lookupNumber ? (
+              <div className="mt-2 flex flex-col items-center gap-3">
+                <p className="text-slate-500">
+                  ไม่พบคำพิพากษาศาลฎีกาที่ {lookupNumber} ในฐานข้อมูลของแอป
+                  ลองตรวจสอบกับเว็บไซต์ศาลฎีกาโดยตรง
+                </p>
+                <OfficialDekaSearchButton decisionNumber={lookupNumber} />
+              </div>
+            ) : (
+              <>
+                <p className="text-slate-500 mt-1">ลองเปลี่ยนคำค้นหา หรือนำเข้าข้อมูล HTML ทางหน้า Admin</p>
+                <Link href="/admin/import" className="inline-block mt-4 text-accent hover:underline">
+                  ไปที่หน้านำเข้าข้อมูล
+                </Link>
+              </>
+            )}
           </div>
         ) : tab === 'law' ? (
           !law_name ? (
