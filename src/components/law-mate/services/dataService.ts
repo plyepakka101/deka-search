@@ -3,22 +3,267 @@ import { parseLaws } from './lawParser';
 import { thaiToArabic } from '../utils/textUtils';
 import { sortSectionsAscending, compareSectionNumbers } from '@/utils/sectionSort';
 
-let cachedBooks: LawBook[] = [];
-let cachedLaws: LawSection[] = [];
+// -----------------------------------------------------------------------------
+// ข้อมูลกฎหมาย: โหลด/แคช "รายเล่ม"
+//  - รายชื่อเล่ม (meta, ไม่มีเนื้อหา) โหลดเร็วและแคชไว้ใน IndexedDB
+//  - เนื้อหาแต่ละเล่มโหลดเมื่อผู้ใช้เลือกเล่มนั้น (หรือเมื่อมีหน้าที่ต้องใช้ทุกเล่ม เช่น ท่องจำ)
+//  - แคชแต่ละเล่มแยกคีย์ใน IndexedDB (เก็บผลที่แยกมาตราแล้ว) และเทียบเวอร์ชันด้วย updatedAt
+//    จึงอัปเดตเฉพาะเล่มที่เปลี่ยน
+//  - เปิดจากแคชทันที แล้วตรวจกับเซิร์ฟเวอร์เบื้องหลัง
+// -----------------------------------------------------------------------------
+let cachedBooks: LawBook[] = []; // meta เท่านั้น (ไม่มี content)
+const loadedBooks = new Map<string, LawSection[]>(); // bookId -> มาตราที่แยกแล้ว
+const loadedVersions = new Map<string, string>(); // bookId -> เวอร์ชัน (updatedAt) ที่โหลดอยู่
+const bookCounts = new Map<string, number>(); // bookId -> จำนวนมาตรา (รู้เมื่อเคยโหลดเล่มนั้น)
+const loadingBooks = new Map<string, Promise<void>>();
 let initPromise: Promise<void> | null = null;
 let isRevalidating = false;
+let lawsEpoch = 0; // เพิ่มค่าเมื่อข้อมูลเล่มเปลี่ยน เพื่อล้างผล memo ของ getLaws
 
 const IDB_NAME = 'thai_law_mate_cache';
 const IDB_STORE = 'laws_store';
-const IDB_KEY = 'parsed_laws_v5';
+const IDB_META_KEY = 'meta_v1';
+const IDB_COUNTS_KEY = 'counts_v1';
+const IDB_BOOK_PREFIX = 'book_v1:';
 
-// Cross-tab synchronization
+interface CachedBookEntry { version: string; laws: LawSection[] }
+
+const bookVersion = (b: { updatedAt?: string | Date; lastUpdated?: string | null }): string =>
+  String(b.updatedAt ?? b.lastUpdated ?? '');
+
+// ---------- IndexedDB (เปิดการเชื่อมต่อครั้งเดียว) ----------
+let dbPromise: Promise<IDBDatabase | null> | null = null;
+function openDb(): Promise<IDBDatabase | null> {
+  if (typeof window === 'undefined' || !('indexedDB' in window)) return Promise.resolve(null);
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve) => {
+      try {
+        const request = indexedDB.open(IDB_NAME, 1);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) db.createObjectStore(IDB_STORE);
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => resolve(null);
+        request.onblocked = () => resolve(null);
+      } catch {
+        resolve(null);
+      }
+    });
+  }
+  return dbPromise;
+}
+
+async function idbGet<T>(key: string): Promise<T | null> {
+  const db = await openDb();
+  if (!db) return null;
+  return new Promise((resolve) => {
+    try {
+      const req = db.transaction(IDB_STORE, 'readonly').objectStore(IDB_STORE).get(key);
+      req.onsuccess = () => resolve((req.result as T) ?? null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbPut(key: string, value: unknown): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function idbDelete(keys: string[]): Promise<void> {
+  const db = await openDb();
+  if (!db || keys.length === 0) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_STORE);
+      keys.forEach(k => store.delete(k));
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+async function idbClearAll(): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+// ---------- สถานะในหน่วยความจำ ----------
+const emitUpdated = () => {
+  lawsEpoch++;
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('laws-data-updated'));
+  }
+};
+
+function persistCounts() {
+  void idbPut(IDB_COUNTS_KEY, Object.fromEntries(bookCounts));
+}
+
+function setBookLaws(id: string, version: string, laws: LawSection[]) {
+  loadedBooks.set(id, laws);
+  loadedVersions.set(id, version);
+  bookCounts.set(id, laws.length);
+  persistCounts();
+}
+
+export const clearLawsCache = async (): Promise<void> => {
+  cachedBooks = [];
+  loadedBooks.clear();
+  loadedVersions.clear();
+  bookCounts.clear();
+  loadingBooks.clear();
+  initPromise = null;
+  lawsEpoch++;
+  await idbClearAll();
+  // แจ้งแท็บอื่นให้ตรวจข้อมูลใหม่
+  try {
+    const channel = new BroadcastChannel('thai_law_mate_sync');
+    channel.postMessage('reload_laws');
+    channel.close();
+  } catch {}
+};
+
+// ---------- ดึงข้อมูลจากเซิร์ฟเวอร์ ----------
+async function fetchMeta(): Promise<LawBook[] | null> {
+  try {
+    const res = await fetch(`/api/laws/books?_t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) return null;
+    const books: LawBook[] = await res.json();
+    if (!Array.isArray(books)) return null;
+    cachedBooks = books;
+    void idbPut(IDB_META_KEY, books);
+    return books;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchAndStoreBook(id: string, version: string): Promise<boolean> {
+  try {
+    // ใส่ v=เวอร์ชัน → URL เปลี่ยนเมื่อเนื้อหาเปลี่ยน เบราว์เซอร์/CDN แคชได้ยาว
+    const res = await fetch(`/api/laws/books/${encodeURIComponent(id)}?v=${encodeURIComponent(version)}`);
+    if (!res.ok) return false;
+    const book = await res.json();
+    const laws = parseLaws(book.content || '', book.id, book.name);
+    const v = bookVersion(book) || version;
+    setBookLaws(id, v, laws);
+    await idbPut(IDB_BOOK_PREFIX + id, { version: v, laws } satisfies CachedBookEntry);
+    return true;
+  } catch (err) {
+    console.error('Failed to fetch law book', id, err);
+    return false;
+  }
+}
+
+/** โหลดเนื้อหาเฉพาะเล่มที่ระบุ (ใช้แคชก่อน ถ้าเวอร์ชันตรงกับเซิร์ฟเวอร์) */
+export const ensureBookLoaded = (id: string, force = false): Promise<void> => {
+  const meta = cachedBooks.find(b => b.id === id);
+  const wanted = meta ? bookVersion(meta) : '';
+  if (!force && loadedBooks.has(id) && (!wanted || loadedVersions.get(id) === wanted)) {
+    return Promise.resolve();
+  }
+  const existing = loadingBooks.get(id);
+  if (existing) return existing;
+
+  const task = (async () => {
+    if (!force && !loadedBooks.has(id)) {
+      const entry = await idbGet<CachedBookEntry>(IDB_BOOK_PREFIX + id);
+      if (entry && Array.isArray(entry.laws) && (!wanted || entry.version === wanted)) {
+        setBookLaws(id, entry.version, entry.laws);
+        emitUpdated();
+        return;
+      }
+    }
+    if (await fetchAndStoreBook(id, wanted)) emitUpdated();
+  })().finally(() => {
+    loadingBooks.delete(id);
+  });
+  loadingBooks.set(id, task);
+  return task;
+};
+
+/** โหลดทุกเล่ม (สำหรับหน้าที่ต้องรู้จักทุกมาตรา เช่น ท่องจำ / บุ๊กมาร์ก) */
+export const ensureAllBooksLoaded = async (): Promise<void> => {
+  await Promise.all(cachedBooks.map(b => ensureBookLoaded(b.id)));
+};
+
+export const isBookLoaded = (id: string): boolean => loadedBooks.has(id);
+
+/** จำนวนมาตราของเล่ม (undefined = ยังไม่เคยโหลดเล่มนี้) */
+export const getBookSectionCount = (id: string): number | undefined => bookCounts.get(id);
+
+/** ตรวจกับเซิร์ฟเวอร์เบื้องหลัง: อัปเดตเฉพาะเล่มที่ถูกแก้ไข และลบเล่มที่ไม่มีแล้ว */
+async function checkServerUpdates(onUpdate?: () => void): Promise<void> {
+  if (isRevalidating || typeof window === 'undefined') return;
+  isRevalidating = true;
+  try {
+    const serverBooks = await fetchMeta();
+    if (!serverBooks) return;
+
+    const serverIds = new Set(serverBooks.map(b => b.id));
+    const staleKeys: string[] = [];
+    for (const id of Array.from(loadedBooks.keys())) {
+      if (!serverIds.has(id)) {
+        loadedBooks.delete(id);
+        loadedVersions.delete(id);
+        bookCounts.delete(id);
+        staleKeys.push(IDB_BOOK_PREFIX + id);
+      }
+    }
+    if (staleKeys.length) {
+      await idbDelete(staleKeys);
+      persistCounts();
+    }
+
+    const outdated = serverBooks.filter(b => loadedBooks.has(b.id) && loadedVersions.get(b.id) !== bookVersion(b));
+    await Promise.all(outdated.map(b => fetchAndStoreBook(b.id, bookVersion(b))));
+    // meta อาจเปลี่ยน (ชื่อ ลิงก์ ฯลฯ) จึงแจ้งอัปเดตเสมอ
+    emitUpdated();
+    if (onUpdate) onUpdate();
+  } catch {
+    // ออฟไลน์/เครือข่ายมีปัญหา ใช้ข้อมูลที่มีอยู่
+  } finally {
+    isRevalidating = false;
+  }
+}
+
+// ซิงค์ข้ามแท็บ: แท็บอื่นบอกว่ามีการอัปเดต → ตรวจกับเซิร์ฟเวอร์ใหม่
 if (typeof window !== 'undefined') {
   try {
     const channel = new BroadcastChannel('thai_law_mate_sync');
     channel.onmessage = (event) => {
       if (event.data === 'reload_laws') {
-        fetchFullLawsAndCache();
+        void checkServerUpdates();
       }
     };
   } catch {
@@ -26,180 +271,66 @@ if (typeof window !== 'undefined') {
   }
 }
 
-async function getFromIndexedDB(): Promise<{ books: LawBook[]; laws: LawSection[] } | null> {
-  if (typeof window === 'undefined' || !('indexedDB' in window)) return null;
-  return new Promise((resolve) => {
-    try {
-      const request = indexedDB.open(IDB_NAME, 1);
-      request.onupgradeneeded = (e: any) => {
-        const db = e.target.result;
-        if (!db.objectStoreNames.contains(IDB_STORE)) {
-          db.createObjectStore(IDB_STORE);
-        }
-      };
-      request.onsuccess = (e: any) => {
-        const db = e.target.result;
-        const tx = db.transaction(IDB_STORE, 'readonly');
-        const store = tx.objectStore(IDB_STORE);
-        const getReq = store.get(IDB_KEY);
-        getReq.onsuccess = () => resolve(getReq.result || null);
-        getReq.onerror = () => resolve(null);
-      };
-      request.onerror = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
-  });
-}
-
-async function saveToIndexedDB(data: { books: LawBook[]; laws: LawSection[] }): Promise<void> {
-  if (typeof window === 'undefined' || !('indexedDB' in window)) return;
-  return new Promise((resolve) => {
-    try {
-      const request = indexedDB.open(IDB_NAME, 1);
-      request.onsuccess = (e: any) => {
-        const db = e.target.result;
-        const tx = db.transaction(IDB_STORE, 'readwrite');
-        const store = tx.objectStore(IDB_STORE);
-        store.put(data, IDB_KEY);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => resolve();
-      };
-      request.onerror = () => resolve();
-    } catch {
-      resolve();
-    }
-  });
-}
-
-export const clearLawsCache = async (): Promise<void> => {
-  cachedBooks = [];
-  cachedLaws = [];
-  initPromise = null;
-  if (typeof window !== 'undefined' && 'indexedDB' in window) {
-    await new Promise<void>((resolve) => {
-      try {
-        const request = indexedDB.open(IDB_NAME, 1);
-        request.onsuccess = (e: any) => {
-          const db = e.target.result;
-          if (db.objectStoreNames.contains(IDB_STORE)) {
-            const tx = db.transaction(IDB_STORE, 'readwrite');
-            const store = tx.objectStore(IDB_STORE);
-            store.delete(IDB_KEY);
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => resolve();
-          } else {
-            resolve();
-          }
-        };
-        request.onerror = () => resolve();
-      } catch {
-        resolve();
-      }
-    });
-  }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent('laws-data-updated'));
-    try {
-      const channel = new BroadcastChannel('thai_law_mate_sync');
-      channel.postMessage('reload_laws');
-      channel.close();
-    } catch {}
-  }
-};
-
-async function fetchFullLawsAndCache(onUpdate?: () => void): Promise<void> {
-  try {
-    const res = await fetch(`/api/laws/books?includeContent=true&nocache=true&_t=${Date.now()}`, { cache: 'no-store' });
-    if (!res.ok) return;
-    const books = await res.json();
-    cachedBooks = books;
-    cachedLaws = books.flatMap((book: any) => parseLaws(book.content, book.id, book.name));
-    await saveToIndexedDB({ books: cachedBooks, laws: cachedLaws });
-    if (onUpdate) onUpdate();
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('laws-data-updated'));
-    }
-  } catch (err) {
-    console.error('Failed to fetch full laws:', err);
-  }
-}
-
-async function checkServerUpdates(onUpdate?: () => void): Promise<void> {
-  if (isRevalidating || typeof window === 'undefined') return;
-  isRevalidating = true;
-  try {
-    const metaRes = await fetch(`/api/laws/books?_t=${Date.now()}`, { cache: 'no-store' });
-    if (!metaRes.ok) return;
-    const serverBooks: Array<{ id: string; name: string; updatedAt?: string; lastUpdated?: string }> = await metaRes.json();
-    
-    // Check if books count or IDs or updatedAt/lastUpdated changed
-    let hasChanges = false;
-    if (serverBooks.length !== cachedBooks.length) {
-      hasChanges = true;
-    } else {
-      const cachedMap = new Map(cachedBooks.map(b => [b.id, b]));
-      for (const sb of serverBooks) {
-        const cb = cachedMap.get(sb.id);
-        if (!cb || cb.name !== sb.name || cb.lastUpdated !== sb.lastUpdated || (sb.updatedAt && (cb as any).updatedAt !== sb.updatedAt)) {
-          hasChanges = true;
-          break;
-        }
-      }
-    }
-
-    if (hasChanges) {
-      await fetchFullLawsAndCache(onUpdate);
-    }
-  } catch {
-    // Offline or network error, keep current data
-  } finally {
-    isRevalidating = false;
-  }
-}
-
+/**
+ * เตรียมรายชื่อเล่ม: เปิดจากแคชทันที (ไม่ต้องรอเครือข่าย) แล้วตรวจอัปเดตเบื้องหลัง
+ * ไม่ได้โหลดเนื้อหาทุกเล่ม — ใช้ ensureBookLoaded(id) / ensureAllBooksLoaded() เมื่อต้องการเนื้อหา
+ */
 export const initLawsData = async (forceRefresh?: boolean, onUpdate?: () => void) => {
   if (forceRefresh) {
+    const reload = Array.from(loadedBooks.keys());
     cachedBooks = [];
-    cachedLaws = [];
+    loadedBooks.clear();
+    loadedVersions.clear();
     initPromise = null;
-  }
-
-  // If already loaded in memory and not forcing refresh, still run background check
-  if (!forceRefresh && cachedBooks.length > 0 && cachedLaws.length > 0) {
-    checkServerUpdates(onUpdate);
+    await idbClearAll();
+    lawsEpoch++;
+    const metaList = await fetchMeta();
+    if (metaList) await Promise.all(reload.filter(id => metaList.some(b => b.id === id)).map(id => ensureBookLoaded(id, true)));
+    emitUpdated();
+    if (onUpdate) onUpdate();
     return;
   }
 
+  if (cachedBooks.length > 0) {
+    void checkServerUpdates(onUpdate);
+    return;
+  }
   if (initPromise) return initPromise;
 
   initPromise = (async () => {
-    let hasLoadedFromCache = false;
+    void idbDelete(['parsed_laws_v5']); // แคชก้อนใหญ่รุ่นเก่า (ทุกเล่มรวมกัน) ไม่ใช้แล้ว
+    const [meta, counts] = await Promise.all([
+      idbGet<LawBook[]>(IDB_META_KEY),
+      idbGet<Record<string, number>>(IDB_COUNTS_KEY),
+    ]);
+    if (counts) Object.entries(counts).forEach(([k, v]) => { if (!bookCounts.has(k)) bookCounts.set(k, v); });
 
-    // 1. Try reading instantly from IndexedDB cache (0ms latency for smooth experience)
-    if (!forceRefresh) {
-      const idbCached = await getFromIndexedDB();
-      if (idbCached && Array.isArray(idbCached.books) && Array.isArray(idbCached.laws) && idbCached.laws.length > 0) {
-        cachedBooks = idbCached.books;
-        cachedLaws = idbCached.laws;
-        hasLoadedFromCache = true;
-        if (onUpdate) onUpdate();
-      }
-    }
-
-    // 2. If nothing was cached yet, fetch immediately
-    if (!hasLoadedFromCache) {
-      await fetchFullLawsAndCache(onUpdate);
+    if (meta && Array.isArray(meta) && meta.length > 0) {
+      cachedBooks = meta;
+      emitUpdated();
+      if (onUpdate) onUpdate();
+      void checkServerUpdates(onUpdate); // เบื้องหลัง ไม่รอ
       return;
     }
-
-    // 3. Stale-While-Revalidate: check server in background and update if new laws were added/edited
-    checkServerUpdates(onUpdate);
+    // ครั้งแรก/ไม่มีแคช: ต้องรอรายชื่อเล่ม (เล็กมาก ไม่มีเนื้อหา)
+    await fetchMeta();
+    emitUpdated();
+    if (onUpdate) onUpdate();
   })().finally(() => {
     initPromise = null;
   });
 
   return initPromise;
+};
+
+export const getBooks = (): LawBook[] => cachedBooks;
+
+export const getOriginalLaw = (id: string): LawSection | undefined => {
+  for (const laws of loadedBooks.values()) {
+    const found = laws.find(l => l.id === id);
+    if (found) return found;
+  }
+  return undefined;
 };
 
 const CUSTOM_LAWS_KEY = 'thai_law_mate_custom_laws';
@@ -211,41 +342,38 @@ const MEMO_ITEMS_KEY = 'thai_law_mate_memo_items';
 const MEMO_STATS_KEY = 'thai_law_mate_memo_stats';
 const DEKA_BOOKMARKS_KEY = 'deka_bookmarks';
 
-export const getBooks = (): LawBook[] => cachedBooks;
-
-export const getOriginalLaw = (id: string): LawSection | undefined => {
-  return cachedLaws.find(l => l.id === id);
-};
+let lawsMemo: { epoch: number; custom: string | null; result: LawSection[] } | null = null;
 
 export const getLaws = (): LawSection[] => {
   if (typeof window === 'undefined') return [];
-  
+
+  // อ่านเฉพาะสตริงจาก localStorage (ถูก) แล้วเทียบ: ไม่เปลี่ยน + ข้อมูลเล่มไม่เปลี่ยน → ใช้ผลเดิม (อ้างอิงเดิม)
   const storedCustom = localStorage.getItem(CUSTOM_LAWS_KEY);
-  const customLaws: LawSection[] = storedCustom ? JSON.parse(storedCustom) : [];
-  
+  if (lawsMemo && lawsMemo.epoch === lawsEpoch && lawsMemo.custom === storedCustom) {
+    return lawsMemo.result;
+  }
+
+  let customLaws: LawSection[] = [];
+  try { customLaws = storedCustom ? JSON.parse(storedCustom) : []; } catch { customLaws = []; }
+
   const lawMap = new Map<string, LawSection>();
-  
-  cachedLaws.forEach(law => lawMap.set(law.id, law));
+  loadedBooks.forEach(laws => laws.forEach(law => lawMap.set(law.id, law)));
   customLaws.forEach(law => lawMap.set(law.id, law));
 
-  const allLaws = Array.from(lawMap.values());
+  const bookIndex = new Map<string, number>(cachedBooks.map((b, i) => [b.id, i]));
+  const rank = (id?: string) => (id !== undefined && bookIndex.has(id) ? (bookIndex.get(id) as number) : 99);
 
-  return allLaws.sort((a, b) => {
-      const bookIndexA = cachedBooks.findIndex(book => book.id === a.bookId);
-      const bookIndexB = cachedBooks.findIndex(book => book.id === b.bookId);
-      
-      const idxA = bookIndexA === -1 ? 99 : bookIndexA;
-      const idxB = bookIndexB === -1 ? 99 : bookIndexB;
-
-      if (idxA !== idxB) {
-          return idxA - idxB;
-      }
-      
-      if (a.isCustom && !a.bookId) return 1;
-      if (b.isCustom && !b.bookId) return -1;
-
-      return compareSectionNumbers(a.sectionNumber, b.sectionNumber);
+  const result = Array.from(lawMap.values()).sort((a, b) => {
+    const idxA = rank(a.bookId);
+    const idxB = rank(b.bookId);
+    if (idxA !== idxB) return idxA - idxB;
+    if (a.isCustom && !a.bookId) return 1;
+    if (b.isCustom && !b.bookId) return -1;
+    return compareSectionNumbers(a.sectionNumber, b.sectionNumber);
   });
+
+  lawsMemo = { epoch: lawsEpoch, custom: storedCustom, result };
+  return result;
 };
 
 export const saveCustomLaw = (law: LawSection | Omit<LawSection, 'id'>) => {
@@ -260,7 +388,7 @@ export const saveCustomLaw = (law: LawSection | Omit<LawSection, 'id'>) => {
   
   if (!existingId && law.bookId && law.bookId !== 'custom') {
       const targetId = `${law.bookId}-${normalizedSection.replace(/\//g, '-').replace(/\s+/g, '-')}`;
-      const builtIn = cachedLaws.find(l => l.id === targetId);
+      const builtIn = getOriginalLaw(targetId);
       if (builtIn) {
           existingId = builtIn.id;
       } else {

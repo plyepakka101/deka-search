@@ -1,13 +1,15 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import { ViewState, LawSection, UserNote, AppSettings, LawBook } from './types';
-import { getLaws, getNotes, saveNote, saveCustomLaw, deleteCustomLaw, getSettings, saveSettings, getBooks, initLawsData, syncAdminImportantSections } from './services/dataService';
+import { getLaws, getNotes, saveNote, saveCustomLaw, deleteCustomLaw, getSettings, saveSettings, getBooks, initLawsData, syncAdminImportantSections, ensureBookLoaded, ensureAllBooksLoaded, isBookLoaded } from './services/dataService';
 import { LawCard } from './components/LawCard';
 import { LawEditor } from './components/LawEditor';
 import { TOCView } from './components/TOCView';
 import { Bookshelf } from './components/Bookshelf';
 import { MemorizeHub } from './components/MemorizeHub';
 import { Home, Search, BookMarked, PlusSquare, Scale, ExternalLink, List, Star, Library, ChevronLeft, Info, Loader2, Brain } from 'lucide-react';
-import { normalizeSearchQuery, thaiToArabic } from './utils/textUtils';
+import { thaiToArabic } from './utils/textUtils';
+import { searchLaws } from './utils/searchIndex';
+import { VirtualList, VirtualListControl } from './components/VirtualList';
 import { sortSectionsAscending } from '@/utils/sectionSort';
 
 import FontSizeController from '@/components/FontSizeController';
@@ -26,28 +28,45 @@ const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState(true);
   
   const activeBook = useMemo(() => books.find(b => b.id === activeBookId), [activeBookId, books]);
+  // ค้นหาแบบไม่บล็อกการพิมพ์: ช่องค้นหาอัปเดตทันที ส่วนการกรองตามหลัง
+  const deferredQuery = useDeferredValue(searchQuery);
+  const listControlRef = useRef<VirtualListControl | null>(null);
+  const filteredRef = useRef<LawSection[]>([]);
 
-  // Initial Data Load & SWR updates
+  // Initial Data Load: เปิดจากแคชทันที แล้วซิงค์เบื้องหลัง (ไม่บล็อกหน้าจอ)
   useEffect(() => {
     const updateData = () => {
       setBooks([...getBooks()]);
       setLaws(getLaws());
     };
+    const refreshNotes = () => setNotes(getNotes());
 
-    initLawsData(false, updateData).then(async () => {
+    initLawsData(false, updateData).then(() => {
        updateData();
-       await syncAdminImportantSections();
-       setNotes(getNotes());
-       const savedSettings = getSettings();
-       setSettings(savedSettings);
+       // ข้อมูลในเครื่อง (localStorage) พร้อมใช้ทันที ไม่ต้องรอซิงค์จากเซิร์ฟเวอร์
+       refreshNotes();
+       setSettings(getSettings());
        setIsLoading(false);
+       // ซิงค์โน้ต/รายการสำคัญของแอดมินเบื้องหลัง แล้วค่อยอัปเดตหน้าจอ
+       syncAdminImportantSections().then(refreshNotes).catch(() => {});
     });
 
     window.addEventListener('laws-data-updated', updateData);
-    return () => window.removeEventListener('laws-data-updated', updateData);
+    window.addEventListener('laws-notes-updated', refreshNotes);
+    return () => {
+      window.removeEventListener('laws-data-updated', updateData);
+      window.removeEventListener('laws-notes-updated', refreshNotes);
+    };
   }, []);
 
+  // โหลดเนื้อหา "เฉพาะเล่มที่เลือก" (ใช้แคชรายเล่มก่อน)
+  useEffect(() => {
+    if (activeBookId) void ensureBookLoaded(activeBookId);
+  }, [activeBookId]);
+  const isActiveBookLoading = Boolean(activeBookId) && !isBookLoaded(activeBookId as string);
+
   // Parse deep link for sharing
+  const handledHashRef = useRef<string>('');
   useEffect(() => {
       const handleHashChange = () => {
           const hash = window.location.hash;
@@ -57,13 +76,21 @@ const App: React.FC = () => {
               return;
           }
           if (hash.includes('?s=')) {
+              if (handledHashRef.current === hash) return; // จัดการลิงก์นี้แล้ว (กันเลื่อนซ้ำทุกครั้งที่ข้อมูลเปลี่ยน)
+              handledHashRef.current = hash;
+
               const pathPart = hash.split('?')[0]; // e.g. "#/crim_proc"
               const bookIdFromHash = pathPart.replace('#/', '');
               const params = new URLSearchParams(hash.split('?')[1]);
               const section = params.get('s');
               
               if (section) {
-                  setTimeout(() => {
+                  const run = async () => {
+                      await initLawsData();
+                      // มีรหัสเล่มในลิงก์ → โหลดเฉพาะเล่มนั้น ไม่มี → ต้องค้นทุกเล่ม
+                      if (bookIdFromHash && bookIdFromHash !== '/') await ensureBookLoaded(bookIdFromHash);
+                      else await ensureAllBooksLoaded();
+
                       const targetNum = thaiToArabic(section).replace(/\s+/g, '').toLowerCase();
                       const targetLaw = getLaws().find(l => {
                           if (bookIdFromHash && bookIdFromHash !== '/' && l.bookId !== bookIdFromHash) return false;
@@ -75,14 +102,15 @@ const App: React.FC = () => {
                           setView(ViewState.HOME);
                           setTimeout(() => scrollToSection(targetLaw.id), 100);
                       }
-                  }, 500);
+                  };
+                  void run();
               }
           }
       };
       handleHashChange();
       window.addEventListener('hashchange', handleHashChange);
       return () => window.removeEventListener('hashchange', handleHashChange);
-  }, [laws]); 
+  }, [laws]);
 
   const handleSaveNote = (note: UserNote) => {
     const currentLaw = laws.find(l => l.id === note.sectionId);
@@ -153,26 +181,46 @@ const App: React.FC = () => {
           setView(ViewState.HOME);
       }
       setSearchQuery(''); 
-      
-      setTimeout(() => {
-          const element = document.getElementById(`section-${id}`);
-          if (element) {
-              const headerOffset = 90; 
-              const elementPosition = element.getBoundingClientRect().top;
-              const offsetPosition = elementPosition + window.scrollY - headerOffset;
 
-              window.scrollTo({
-                  top: offsetPosition,
-                  behavior: "smooth"
-              });
+      const HIGHLIGHT = ['ring-2', 'ring-indigo-500', 'shadow-md', 'scale-[1.01]', 'z-10', 'bg-indigo-50/50', 'dark:bg-indigo-950/40'];
+      const highlight = (element: HTMLElement) => {
+          element.classList.add(...HIGHLIGHT);
+          setTimeout(() => element.classList.remove(...HIGHLIGHT), 1500);
+      };
 
-              element.classList.add('ring-2', 'ring-indigo-500', 'shadow-md', 'scale-[1.01]', 'z-10', 'bg-indigo-50/50', 'dark:bg-indigo-950/40');
-              
-              setTimeout(() => {
-                   element.classList.remove('ring-2', 'ring-indigo-500', 'shadow-md', 'scale-[1.01]', 'z-10', 'bg-indigo-50/50', 'dark:bg-indigo-950/40');
-              }, 1500);
+      // รายการเป็น virtual list: การ์ดอาจยังไม่ถูกสร้างใน DOM จึงเลื่อนด้วยลำดับ (index) แล้วค่อยหาการ์ดมาไฮไลต์
+      // รอจนรายการหลังเปลี่ยนมุมมอง/โหลดเล่มเสร็จ (ลองซ้ำสั้นๆ)
+      let tries = 0;
+      const attempt = () => {
+          tries++;
+          const idx = filteredRef.current.findIndex(l => l.id === id);
+          if (idx < 0) {
+              if (tries < 20) setTimeout(attempt, 150);
+              return;
           }
-      }, 200);
+          const existing = document.getElementById(`section-${id}`);
+          if (existing) {
+              const top = existing.getBoundingClientRect().top + window.scrollY - 90;
+              window.scrollTo({ top, behavior: 'smooth' });
+              highlight(existing);
+              return;
+          }
+          listControlRef.current?.scrollToIndex(idx);
+          let found = 0;
+          const waitEl = () => {
+              const el = document.getElementById(`section-${id}`);
+              if (el) {
+                  // ตำแหน่งจริงอาจขยับหลังวัดความสูงการ์ด → ปรับอีกครั้งให้ตรง
+                  const top = el.getBoundingClientRect().top + window.scrollY - 90;
+                  window.scrollTo({ top });
+                  highlight(el);
+              } else if (++found < 15) {
+                  setTimeout(waitEl, 80);
+              }
+          };
+          setTimeout(waitEl, 120);
+      };
+      setTimeout(attempt, 200);
   }, [view]);
 
   const navigateToSectionLabel = useCallback((sectionLabel: string) => {
@@ -218,23 +266,18 @@ const App: React.FC = () => {
         return sortSectionsAscending(highlighted, l => l.sectionNumber, l => l.bookId);
     }
 
-    if (!searchQuery.trim() && view !== ViewState.SEARCH) {
+    if (!deferredQuery.trim() && view !== ViewState.SEARCH) {
       return scopeLaws; 
     }
     
-    if (!searchQuery.trim() && view === ViewState.SEARCH) {
+    if (!deferredQuery.trim() && view === ViewState.SEARCH) {
         return []; 
     }
 
-    const q = normalizeSearchQuery(searchQuery);
-    
-    return scopeLaws.filter(law => {
-      const sectionNum = normalizeSearchQuery(law.sectionNumber);
-      const content = normalizeSearchQuery(law.content);
-      const category = law.category ? normalizeSearchQuery(law.category) : '';
-      return sectionNum.includes(q) || content.includes(q) || category.includes(q);
-    });
-  }, [laws, notes, searchQuery, view, activeBookId]);
+    // ใช้ดัชนีที่ normalize ไว้แล้ว (ไม่ต้องแปลงข้อความทุกมาตราทุกครั้งที่พิมพ์)
+    return searchLaws(scopeLaws, deferredQuery);
+  }, [laws, notes, deferredQuery, view, activeBookId]);
+  useEffect(() => { filteredRef.current = filteredLaws; }, [filteredLaws]);
 
   const NavItem = ({ targetView, icon: Icon, label, onClick }: { targetView?: ViewState, icon: any, label: string, onClick?: () => void }) => (
     <button
@@ -475,7 +518,7 @@ const App: React.FC = () => {
           {/* Content Feed */}
           <div className="px-4 md:px-0 space-y-4">
             {view === ViewState.BOOKSHELF && (
-                <Bookshelf books={books} laws={laws} onSelectBook={handleBookSelect} />
+                <Bookshelf books={books} onSelectBook={handleBookSelect} />
             )}
 
             {view === ViewState.MEMORIZE && (
@@ -496,21 +539,30 @@ const App: React.FC = () => {
             
             {(view === ViewState.HOME || view === ViewState.SEARCH || view === ViewState.NOTES || view === ViewState.HIGHLIGHTS) && (
               <>
-                {filteredLaws.length > 0 ? (
-                  filteredLaws.map(law => (
-                    <LawCard
-                      key={law.id}
-                      law={law}
-                      note={notes[law.id]}
-                      settings={settings}
-                      onSaveNote={handleSaveNote}
-                      onDeleteLaw={handleDeleteLaw}
-                      onNavigateToSection={navigateToSectionLabel}
-                      onNavigateToLawId={handleNavigateToLawId}
-                      officialUrl={activeBook?.sourceUrl || OFFICIAL_SOURCE_URL}
-                      searchQuery={view === ViewState.SEARCH ? searchQuery : ''}
-                    />
-                  ))
+                {isActiveBookLoading && filteredLaws.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-20 text-slate-500 dark:text-slate-400">
+                    <Loader2 className="w-7 h-7 text-indigo-600 animate-spin mb-3" />
+                    <p className="text-sm font-medium">กำลังโหลด {activeBook?.abbreviation || 'กฎหมายเล่มนี้'}...</p>
+                  </div>
+                ) : filteredLaws.length > 0 ? (
+                  <VirtualList
+                    items={filteredLaws}
+                    getKey={(law) => law.id}
+                    controlRef={listControlRef}
+                    renderItem={(law) => (
+                      <LawCard
+                        law={law}
+                        note={notes[law.id]}
+                        settings={settings}
+                        onSaveNote={handleSaveNote}
+                        onDeleteLaw={handleDeleteLaw}
+                        onNavigateToSection={navigateToSectionLabel}
+                        onNavigateToLawId={handleNavigateToLawId}
+                        officialUrl={activeBook?.sourceUrl || OFFICIAL_SOURCE_URL}
+                        searchQuery={view === ViewState.SEARCH ? deferredQuery : ''}
+                      />
+                    )}
+                  />
                 ) : (
                   <div className="text-center py-20 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-8">
                     <div className="bg-slate-100 dark:bg-slate-800 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4">
