@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { LawBook, LawSection } from '../types';
 import { Book, ChevronRight, Library, Brain, RotateCw } from 'lucide-react';
 import { getLocalItems } from '../services/memorizeService';
@@ -24,13 +24,26 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, laws, onSelectBook 
     }
   };
   
-  const getLawCount = (bookId: string) => {
-    return laws.filter(l => l.bookId === bookId).length;
-  };
+  // Precompute counts once; avoid filtering the full arrays for every book card.
+  const lawCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const law of laws) {
+      if (law.bookId) counts.set(law.bookId, (counts.get(law.bookId) || 0) + 1);
+    }
+    return counts;
+  }, [laws]);
 
-  const getMemoCount = (bookId: string) => {
-    return memoItems.filter(i => i.bookId === bookId || i.deckId === `deck-${bookId}` || i.sectionId.startsWith(`${bookId}-`)).length;
-  };
+  const memoCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of memoItems) {
+      const bookId = item.bookId || item.deckId.replace(/^deck-/, '');
+      if (bookId) counts.set(bookId, (counts.get(bookId) || 0) + 1);
+    }
+    return counts;
+  }, [memoItems]);
+
+  const getLawCount = (bookId: string) => lawCounts.get(bookId) || 0;
+  const getMemoCount = (bookId: string) => memoCounts.get(bookId) || 0;
 
   return (
     <div className="max-w-4xl mx-auto pb-12 animate-in fade-in zoom-in duration-300">
