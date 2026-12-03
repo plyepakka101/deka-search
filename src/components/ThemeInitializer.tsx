@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { APP_FONT_STORAGE_KEY, applyAppFont } from "@/lib/appFonts";
 
 export default function ThemeInitializer() {
   useEffect(() => {
@@ -32,6 +33,10 @@ export default function ThemeInitializer() {
           document.documentElement.style.setProperty("--content-font-size", `${size}px`);
         }
       }
+
+      // 3. Font family initialization
+      const savedFont = localStorage.getItem(APP_FONT_STORAGE_KEY);
+      if (savedFont) applyAppFont(savedFont);
     } catch (e) {
       console.error("ThemeInitializer error:", e);
     }

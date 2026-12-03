@@ -232,7 +232,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [selectionMenu]);
 
-  const fontFamilyClass = settings.fontStyle === 'traditional' ? 'font-serif' : 'font-sans';
+  const fontFamilyClass = 'font-sans'; // ฟอนต์ทั้งแอปเลือกที่หน้าตั้งค่า (FontPicker)
 
   const handleSaveNote = (overrideNoteText?: string, overrideHighlights?: TextHighlight[], overrideIsHighlighted?: boolean, overrideLinkedDekaIds?: string[]) => {
     onSaveNote({

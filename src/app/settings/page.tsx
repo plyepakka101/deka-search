@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { signIn, signOut } from "next-auth/react";
 import Link from "next/link";
+import FontPicker from "@/components/FontPicker";
 import {
   Settings,
   Monitor,
@@ -461,6 +462,20 @@ export default function SettingsPage() {
                   }`}
                 />
               </button>
+            </div>
+
+            {/* Font Family */}
+            <div className="space-y-3">
+              <div>
+                <div className="font-semibold text-sm text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                  <Type className="w-4 h-4 text-slate-500" />
+                  <span>ชนิดตัวอักษร (Font)</span>
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  เลือกฟอนต์ที่อ่านง่ายสำหรับคุณ มีผลทั้งแอป และจำค่าไว้ในเครื่องนี้
+                </div>
+              </div>
+              <FontPicker />
             </div>
 
             {/* Font Size Slider */}

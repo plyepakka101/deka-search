@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect } from 'react';
+import FontPicker from '@/components/FontPicker';
 import { 
   Download, Upload, Settings as SettingsIcon, Monitor, Cloud, HardDrive, 
   Info, Volume2, CheckSquare, Square, FileText, Brain, Bookmark, 
@@ -215,27 +216,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
 
            <hr className="border-gray-100 dark:border-gray-700" />
 
-           {/* Font Style */}
+           {/* Font Family (ใช้ทั้งแอป) */}
            <div>
-              <div className="text-base font-medium text-gray-900 dark:text-gray-100 mb-3">รูปแบบตัวอักษร</div>
-              <div className="grid grid-cols-2 gap-4">
-                 <button
-                    onClick={() => updateSetting('fontStyle', 'modern')}
-                    className={`p-4 rounded-xl border text-center transition-all font-sans relative ${settings.fontStyle === 'modern' ? 'border-law-500 bg-law-50 dark:bg-law-900/30 text-law-700 dark:text-law-200 ring-1 ring-law-500' : 'border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'}`}
-                 >
-                    <div className="text-2xl mb-2">กขค</div>
-                    <div className="text-sm font-medium">Sarabun</div>
-                    <div className="text-xs opacity-70">อ่านง่าย ทันสมัย</div>
-                 </button>
-                 <button
-                    onClick={() => updateSetting('fontStyle', 'traditional')}
-                    className={`p-4 rounded-xl border text-center transition-all font-serif relative ${settings.fontStyle === 'traditional' ? 'border-law-500 bg-law-50 dark:bg-law-900/30 text-law-700 dark:text-law-200 ring-1 ring-law-500' : 'border-gray-200 dark:border-gray-600 text-gray-600 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700'}`}
-                 >
-                    <div className="text-2xl mb-2">กขค</div>
-                    <div className="text-sm font-medium">TH Sarabun New</div>
-                    <div className="text-xs opacity-70">แบบราชการ</div>
-                 </button>
-              </div>
+              <div className="text-base font-medium text-gray-900 dark:text-gray-100 mb-1">รูปแบบตัวอักษร</div>
+              <div className="text-xs text-gray-500 dark:text-gray-400 mb-3">มีผลกับทุกหน้าของระบบ</div>
+              <FontPicker />
            </div>
            <hr className="border-gray-100 dark:border-gray-700" />
 
