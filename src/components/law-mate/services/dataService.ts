@@ -18,7 +18,7 @@ if (typeof window !== 'undefined') {
     const channel = new BroadcastChannel('thai_law_mate_sync');
     channel.onmessage = (event) => {
       if (event.data === 'reload_laws') {
-        fetchFullLawsAndCache();
+        fetchFullLawsAndCache(undefined, true);
       }
     };
   } catch {
@@ -108,9 +108,14 @@ export const clearLawsCache = async (): Promise<void> => {
   }
 };
 
-async function fetchFullLawsAndCache(onUpdate?: () => void): Promise<void> {
+async function fetchFullLawsAndCache(onUpdate?: () => void, bypassCache = false): Promise<void> {
   try {
-    const res = await fetch(`/api/laws/books?includeContent=true&nocache=true&_t=${Date.now()}`, { cache: 'no-store' });
+    // Reuse the browser's short-lived HTTP cache on normal startup. Explicit refreshes
+    // and detected server changes bypass it so users can still request fresh laws.
+    const url = bypassCache
+      ? `/api/laws/books?includeContent=true&nocache=true&_t=${Date.now()}`
+      : '/api/laws/books?includeContent=true';
+    const res = await fetch(url, bypassCache ? { cache: 'no-store' } : { cache: 'default' });
     if (!res.ok) return;
     const books = await res.json();
     cachedBooks = books;
@@ -149,7 +154,7 @@ async function checkServerUpdates(onUpdate?: () => void): Promise<void> {
     }
 
     if (hasChanges) {
-      await fetchFullLawsAndCache(onUpdate);
+      await fetchFullLawsAndCache(onUpdate, true);
     }
   } catch {
     // Offline or network error, keep current data
@@ -189,7 +194,7 @@ export const initLawsData = async (forceRefresh?: boolean, onUpdate?: () => void
 
     // 2. If nothing was cached yet, fetch immediately
     if (!hasLoadedFromCache) {
-      await fetchFullLawsAndCache(onUpdate);
+      await fetchFullLawsAndCache(onUpdate, Boolean(forceRefresh));
       return;
     }
 
@@ -230,12 +235,15 @@ export const getLaws = (): LawSection[] => {
 
   const allLaws = Array.from(lawMap.values());
 
+  // Resolve each book's order once instead of scanning the books array for
+  // every comparison performed by Array.sort (O(n log n * books) -> O(books + n log n)).
+  const bookOrder = new Map(cachedBooks.map((book, index) => [book.id, index]));
   return allLaws.sort((a, b) => {
-      const bookIndexA = cachedBooks.findIndex(book => book.id === a.bookId);
-      const bookIndexB = cachedBooks.findIndex(book => book.id === b.bookId);
+      const bookIndexA = bookOrder.get(a.bookId || '');
+      const bookIndexB = bookOrder.get(b.bookId || '');
       
-      const idxA = bookIndexA === -1 ? 99 : bookIndexA;
-      const idxB = bookIndexB === -1 ? 99 : bookIndexB;
+      const idxA = bookIndexA === undefined ? 99 : bookIndexA;
+      const idxB = bookIndexB === undefined ? 99 : bookIndexB;
 
       if (idxA !== idxB) {
           return idxA - idxB;

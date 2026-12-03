@@ -34,13 +34,18 @@ const App: React.FC = () => {
       setLaws(getLaws());
     };
 
-    initLawsData(false, updateData).then(async () => {
+    initLawsData(false, updateData).then(() => {
+       // Render the locally cached law library as soon as it is ready. Admin-only
+       // note synchronization is network work and must not block opening the app.
        updateData();
-       await syncAdminImportantSections();
        setNotes(getNotes());
        const savedSettings = getSettings();
        setSettings(savedSettings);
        setIsLoading(false);
+
+       void syncAdminImportantSections().then(() => {
+         setNotes(getNotes());
+       });
     });
 
     window.addEventListener('laws-data-updated', updateData);
@@ -498,18 +503,22 @@ const App: React.FC = () => {
               <>
                 {filteredLaws.length > 0 ? (
                   filteredLaws.map(law => (
-                    <LawCard
+                    <div
                       key={law.id}
-                      law={law}
-                      note={notes[law.id]}
-                      settings={settings}
-                      onSaveNote={handleSaveNote}
-                      onDeleteLaw={handleDeleteLaw}
-                      onNavigateToSection={navigateToSectionLabel}
-                      onNavigateToLawId={handleNavigateToLawId}
-                      officialUrl={activeBook?.sourceUrl || OFFICIAL_SOURCE_URL}
-                      searchQuery={view === ViewState.SEARCH ? searchQuery : ''}
-                    />
+                      style={{ contentVisibility: 'auto', containIntrinsicSize: '360px' }}
+                    >
+                      <LawCard
+                        law={law}
+                        note={notes[law.id]}
+                        settings={settings}
+                        onSaveNote={handleSaveNote}
+                        onDeleteLaw={handleDeleteLaw}
+                        onNavigateToSection={navigateToSectionLabel}
+                        onNavigateToLawId={handleNavigateToLawId}
+                        officialUrl={activeBook?.sourceUrl || OFFICIAL_SOURCE_URL}
+                        searchQuery={view === ViewState.SEARCH ? searchQuery : ''}
+                      />
+                    </div>
                   ))
                 ) : (
                   <div className="text-center py-20 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/80 dark:border-slate-800 p-8">
