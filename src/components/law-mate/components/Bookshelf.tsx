@@ -1,17 +1,16 @@
 
 import React, { useState } from 'react';
-import { LawBook, LawSection } from '../types';
+import { LawBook } from '../types';
 import { Book, ChevronRight, Library, Brain, RotateCw } from 'lucide-react';
 import { getLocalItems } from '../services/memorizeService';
-import { initLawsData } from '../services/dataService';
+import { initLawsData, getBookSectionCount } from '../services/dataService';
 
 interface BookshelfProps {
   books: LawBook[];
-  laws: LawSection[];
   onSelectBook: (bookId: string) => void;
 }
 
-export const Bookshelf: React.FC<BookshelfProps> = ({ books, laws, onSelectBook }) => {
+export const Bookshelf: React.FC<BookshelfProps> = ({ books, onSelectBook }) => {
   const memoItems = getLocalItems();
   const [isRefreshing, setIsRefreshing] = useState(false);
   
@@ -24,9 +23,8 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, laws, onSelectBook 
     }
   };
   
-  const getLawCount = (bookId: string) => {
-    return laws.filter(l => l.bookId === bookId).length;
-  };
+  // จำนวนมาตรารู้เมื่อเคยเปิดเล่มนั้นแล้ว (ไม่โหลดทุกเล่มเพียงเพื่อนับ)
+  const getLawCount = (bookId: string) => getBookSectionCount(bookId);
 
   const getMemoCount = (bookId: string) => {
     return memoItems.filter(i => i.bookId === bookId || i.deckId === `deck-${bookId}` || i.sectionId.startsWith(`${bookId}-`)).length;
@@ -77,10 +75,12 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, laws, onSelectBook 
                         {book.description}
                     </p>
                     <div className="flex items-center gap-2.5 text-xs text-slate-400 font-medium">
-                        <span className="flex items-center">
-                          <Book size={12} className="mr-1" />
-                          <span>{count} มาตรา</span>
-                        </span>
+                        {count !== undefined && (
+                          <span className="flex items-center">
+                            <Book size={12} className="mr-1" />
+                            <span>{count} มาตรา</span>
+                          </span>
+                        )}
                         {getMemoCount(book.id) > 0 && (
                           <span className="flex items-center text-purple-700 dark:text-purple-300 font-semibold bg-purple-50 dark:bg-purple-950/60 px-2.5 py-0.5 rounded-full border border-purple-200/50 dark:border-purple-800/50">
                             <Brain size={11} className="mr-1 text-purple-600 dark:text-purple-400" />
