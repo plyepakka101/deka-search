@@ -105,6 +105,13 @@ export default function ImportLawPage() {
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-8">
+        <Link
+          href="/admin/replace-law"
+          className="mb-6 flex items-center justify-between gap-3 p-4 bg-amber-50 border border-amber-200 rounded-xl text-sm text-amber-900 hover:bg-amber-100 transition-colors"
+        >
+          <span>กฎหมายที่มีอยู่แล้วมีการแก้ไขหลายมาตรา? <b>แทนที่ทั้งฉบับ</b> โดยบุ๊กมาร์กยังอยู่ครบ</span>
+          <ArrowRight className="w-4 h-4 shrink-0" />
+        </Link>
         {status === 'success' && (
           <div className="mb-6 p-4 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
