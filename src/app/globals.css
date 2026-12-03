@@ -5,7 +5,10 @@
 
 @theme inline {
   --font-inter: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --font-thai: 'Noto Sans Thai', 'Inter', ui-sans-serif, system-ui, sans-serif;
+  /* ฟอนต์ที่ผู้ใช้เลือก (ตั้ง --app-font จาก src/lib/appFonts.ts) ถ้ายังไม่เลือกใช้ Noto Sans Thai */
+  --font-thai: var(--app-font, 'Noto Sans Thai', 'Inter', ui-sans-serif, system-ui, sans-serif);
+  --font-sans: var(--app-font, 'Noto Sans Thai', 'Inter', ui-sans-serif, system-ui, sans-serif);
+  --font-sarabun: var(--app-font, 'Noto Sans Thai', 'Inter', ui-sans-serif, system-ui, sans-serif);
   
   --color-primary: #0f172a;
   --color-primary-foreground: #ffffff;
