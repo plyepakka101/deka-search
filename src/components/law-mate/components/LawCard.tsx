@@ -7,6 +7,13 @@ import { DiffView } from './DiffView';
 import { classifyLines } from '../utils/lawLayout';
 import type { Glossary, GlossaryEntry } from '../utils/glossary';
 import { isSectionRead, toggleSectionRead, subscribeRead, getReadVersion } from '../services/readService';
+import {
+  ensureBookDiagramsLoaded,
+  getSectionDiagram,
+  subscribeDiagrams,
+  getDiagramsVersion,
+} from '../services/diagramService';
+import { LawDiagramView } from './LawDiagramView';
 import { MemorizePlayer } from './MemorizePlayer';
 import { normalizeLawTextForTTS } from '@/lib/lawPhonetics';
 import {
@@ -48,6 +55,13 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
   const [termInfo, setTermInfo] = useState<GlossaryEntry | null>(null);
   useSyncExternalStore(subscribeRead, getReadVersion, () => 0);
   const isRead = isSectionRead(law.id);
+  useSyncExternalStore(subscribeDiagrams, getDiagramsVersion, () => 0);
+  useEffect(() => {
+    if (law.bookId) {
+      void ensureBookDiagramsLoaded(law.bookId);
+    }
+  }, [law.bookId]);
+  const sectionDiagram = getSectionDiagram(law.bookId, law.sectionNumber);
   const initialNoteText = (note && note.text) ? note.text : '';
   const [noteText, setNoteText] = useState(initialNoteText);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -928,6 +942,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
             }`}
           >
             {t.label}
+            {t.id === 'diagram' && sectionDiagram && <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />}
             {t.id === 'note' && hasNoteContent && <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />}
           </button>
         ))}
@@ -1208,11 +1223,17 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
 
         {/* Diagram tab */}
         {activeTab === 'diagram' && (
-          <div className="py-8 text-center font-sans text-slate-500 dark:text-slate-400">
-            <Workflow size={28} className="mx-auto mb-2 text-slate-400" />
-            <p className="text-sm font-medium text-slate-700 dark:text-slate-300">แผนผังตัวบทของมาตรานี้ยังไม่มี</p>
-            <p className="text-xs mt-1">กำลังพัฒนา — จะแยกเงื่อนไขและผลของแต่ละวรรคให้เห็นเป็นภาพ</p>
-          </div>
+          sectionDiagram ? (
+            <div className="py-1">
+              <LawDiagramView diagram={sectionDiagram} />
+            </div>
+          ) : (
+            <div className="py-8 text-center font-sans text-slate-500 dark:text-slate-400">
+              <Workflow size={28} className="mx-auto mb-2 text-slate-400" />
+              <p className="text-sm font-medium text-slate-700 dark:text-slate-300">แผนผังตัวบทของมาตรานี้ยังไม่มี</p>
+              <p className="text-xs mt-1">ยังไม่ได้นำเข้าแผนผังสำหรับมาตรานี้ — สามารถนำเข้าไฟล์ JSON ได้ที่หน้าแอดมิน</p>
+            </div>
+          )
         )}
 
         {/* Linked Decisions Area */}

@@ -175,3 +175,17 @@ model ExamCategoryDef {
   sortOrder Int      @default(0)
   createdAt DateTime @default(now())
 }
+
+// แผนผังตัวบทกฎหมาย แยกตารางจาก LawBook.content เพื่อไม่กระทบการโหลดตัวบท
+model LawDiagram {
+  id            String   @id @default(cuid())
+  bookId        String
+  sectionNumber String
+  title         String?
+  data          String   // JSON ของ { paragraphs: [...] }
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([bookId, sectionNumber])
+  @@index([bookId])
+}
