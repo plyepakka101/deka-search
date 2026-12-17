@@ -15,6 +15,7 @@ import {
   saveExamAttempt, 
   ExamSimulation 
 } from '@/services/examService';
+import ExamQuestionAudioPlayer from '@/components/ExamQuestionAudioPlayer';
 
 type Phase = 'setup' | 'testing' | 'review';
 
@@ -658,9 +659,16 @@ export default function MockExamSimulationPage() {
 
                   {/* Facts */}
                   <div className="space-y-2">
-                    <div className="text-xs font-bold text-slate-500 uppercase tracking-wide flex items-center gap-1.5">
-                      <FileText size={14} className="text-indigo-500" />
-                      <span>ข้อเท็จจริง (Case Facts)</span>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="text-xs font-bold text-slate-500 uppercase tracking-wide flex items-center gap-1.5">
+                        <FileText size={14} className="text-indigo-500" />
+                        <span>ข้อเท็จจริง (Case Facts)</span>
+                      </div>
+                      <ExamQuestionAudioPlayer
+                        questionKey={currentQ.id || activeQuestionIdx}
+                        facts={currentQ.facts}
+                        prompt={currentQ.prompt}
+                      />
                     </div>
                     <div className="text-sm md:text-base text-slate-800 leading-relaxed font-thai bg-slate-50/60 p-4 rounded-2xl border border-slate-100 text-justify">
                       {currentQ.facts}
