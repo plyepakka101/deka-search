@@ -11,6 +11,7 @@ import { thaiToArabic } from './utils/textUtils';
 import { searchLaws } from './utils/searchIndex';
 import { VirtualList, VirtualListControl } from './components/VirtualList';
 import { ReadProgress } from './components/ReadProgress';
+import { buildGlossary } from './utils/glossary';
 import { sortSectionsAscending } from '@/utils/sectionSort';
 
 import FontSizeController from '@/components/FontSizeController';
@@ -31,6 +32,23 @@ const App: React.FC = () => {
   const activeBook = useMemo(() => books.find(b => b.id === activeBookId), [activeBookId, books]);
   // ค้นหาแบบไม่บล็อกการพิมพ์: ช่องค้นหาอัปเดตทันที ส่วนการกรองตามหลัง
   const deferredQuery = useDeferredValue(searchQuery);
+  // คำนิยามของเล่มที่เปิดอยู่ (สร้างใหม่เมื่อข้อมูลเล่มเปลี่ยนเท่านั้น)
+  const glossary = useMemo(
+    () => buildGlossary(laws.filter(l => l.bookId === activeBookId)),
+    [laws, activeBookId],
+  );
+  // จำนวนข้อสอบที่อ้างแต่ละมาตรา (ดึงครั้งเดียวต่อเล่ม)
+  const [examCounts, setExamCounts] = useState<Record<string, number>>({});
+  const activeBookName = activeBook?.name;
+  useEffect(() => {
+    if (!activeBookName) return;
+    let cancelled = false;
+    fetch(`/api/exams/section-counts?lawName=${encodeURIComponent(activeBookName)}`)
+      .then(r => r.json())
+      .then(d => { if (!cancelled) setExamCounts(d?.counts || {}); })
+      .catch(() => { if (!cancelled) setExamCounts({}); });
+    return () => { cancelled = true; };
+  }, [activeBookName]);
   const listControlRef = useRef<VirtualListControl | null>(null);
   const filteredRef = useRef<LawSection[]>([]);
 
@@ -562,6 +580,8 @@ const App: React.FC = () => {
                         onNavigateToLawId={handleNavigateToLawId}
                         officialUrl={activeBook?.sourceUrl || OFFICIAL_SOURCE_URL}
                         searchQuery={view === ViewState.SEARCH ? deferredQuery : ''}
+                        glossary={glossary}
+                        examCount={examCounts[thaiToArabic(law.sectionNumber).replace(/\s+/g, '')]}
                       />
                     )}
                   />

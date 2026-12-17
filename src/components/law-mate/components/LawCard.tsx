@@ -5,6 +5,7 @@ import { BookOpen, Edit, Save, Trash2, ExternalLink, Star, Share2, Volume2, Squa
 import { SECTION_REF_REGEX, thaiToArabic, createHighlightRegex } from '../utils/textUtils';
 import { DiffView } from './DiffView';
 import { classifyLines } from '../utils/lawLayout';
+import type { Glossary, GlossaryEntry } from '../utils/glossary';
 import { isSectionRead, toggleSectionRead, subscribeRead, getReadVersion } from '../services/readService';
 import { MemorizePlayer } from './MemorizePlayer';
 import { normalizeLawTextForTTS } from '@/lib/lawPhonetics';
@@ -32,14 +33,19 @@ interface LawCardProps {
   onNavigateToLawId?: (lawId: string, bookId: string) => void;
   officialUrl?: string;
   searchQuery?: string;
+  /** คำนิยามของเล่มนี้ (ขีดเส้นประใต้คำที่มีนิยาม) */
+  glossary?: Glossary;
+  /** จำนวนข้อสอบที่อ้างมาตรานี้ (แสดงป้าย "ออกสอบ N ครั้ง") */
+  examCount?: number;
 }
 
 type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink' | 'red';
 
-export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNote, onDeleteLaw, onNavigateToSection, onNavigateToLawId, officialUrl, searchQuery }) => {
+export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNote, onDeleteLaw, onNavigateToSection, onNavigateToLawId, officialUrl, searchQuery, glossary, examCount }) => {
   const [isEditingNote, setIsEditingNote] = useState(false);
   // แท็บในการ์ด: ตัวบท / แผนผัง / โน้ต
   const [activeTab, setActiveTab] = useState<'text' | 'diagram' | 'note'>('text');
+  const [termInfo, setTermInfo] = useState<GlossaryEntry | null>(null);
   useSyncExternalStore(subscribeRead, getReadVersion, () => 0);
   const isRead = isSectionRead(law.id);
   const initialNoteText = (note && note.text) ? note.text : '';
@@ -78,7 +84,8 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
     if (!showRelatedExams && !hasFetchedExams) {
       setIsLoadingExams(true);
       try {
-        const res = await fetch(`/api/exams/by-law?section=${encodeURIComponent(law.sectionNumber)}`);
+        const lawName = getBooks().find(b => b.id === law.bookId)?.name || '';
+        const res = await fetch(`/api/exams/by-law?section=${encodeURIComponent(law.sectionNumber)}&lawName=${encodeURIComponent(lawName)}`);
         const data = await res.json();
         if (data.success) {
           setRelatedExams(data.questions || []);
@@ -605,6 +612,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
       const { infos: lineInfos, paraCount } = classifyLines(paragraphs);
       
       let globalOffset = 0;
+      const usedTerms = new Set<string>(); // ขีดเส้นประเฉพาะคำที่พบครั้งแรกในมาตรา (ลดความรก)
 
       return paragraphs.map((paraText, pIndex) => {
           const paraStart = globalOffset;
@@ -613,7 +621,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
           interface Segment {
               start: number;
               end: number;
-              type: 'text' | 'highlight' | 'search' | 'link';
+              type: 'text' | 'highlight' | 'search' | 'link' | 'term';
               data?: any;
           }
           
@@ -655,6 +663,19 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
               });
           }
 
+          // 4. คำที่มีนิยามในเล่มเดียวกัน
+          if (glossary?.regex) {
+              const termRegex = new RegExp(glossary.regex.source, 'g');
+              let tm;
+              while ((tm = termRegex.exec(paraText)) !== null) {
+                  const entry = glossary.entries.get(tm[0]);
+                  if (entry && entry.sectionId !== law.id && !usedTerms.has(tm[0])) {
+                      usedTerms.add(tm[0]);
+                      segments.push({ start: tm.index, end: tm.index + tm[0].length, type: 'term', data: entry });
+                  }
+              }
+          }
+
           segments.sort((a, b) => a.start - b.start);
 
           const points = new Set<number>([0, paraText.length]);
@@ -674,8 +695,25 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
               const activeHighlight = segments.find(s => s.type === 'highlight' && s.start <= pStart && s.end >= pEnd);
               const activeSearch = (searchQuery && searchQuery.trim()) ? segments.find(s => s.type === 'search' && s.start <= pStart && s.end >= pEnd) : undefined;
               const activeLink = segments.find(s => s.type === 'link' && s.start <= pStart && s.end >= pEnd);
+              const activeTerm = segments.find(s => s.type === 'term' && s.start <= pStart && s.end >= pEnd);
 
               let element: React.ReactNode = segmentText;
+
+              if (activeTerm) {
+                  const entry = activeTerm.data as GlossaryEntry;
+                  element = (
+                      <span
+                        className="border-b border-dotted border-slate-500 dark:border-slate-400 cursor-help"
+                        title={`“${entry.term}” ${entry.definition}`}
+                        onClick={(e) => {
+                            e.stopPropagation();
+                            setTermInfo(prev => (prev && prev.term === entry.term ? null : entry));
+                        }}
+                      >
+                          {element}
+                      </span>
+                  );
+              }
 
               if (activeLink) {
                   element = (
@@ -809,6 +847,21 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
                         <span>{hasChanges ? 'แก้ไขแล้ว' : 'กำหนดเอง'}</span>
                     </span>
                 )}
+                {examCount !== undefined && examCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveTab('text');
+                        if (!showRelatedExams) void handleToggleRelatedExams();
+                      }}
+                      className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold flex items-center gap-1 shadow-xs cursor-pointer hover:bg-indigo-200 dark:hover:bg-indigo-900"
+                      title="ดูข้อสอบที่อ้างมาตรานี้"
+                    >
+                        <GraduationCap size={11} />
+                        <span>ออกสอบ {examCount} ครั้ง</span>
+                    </button>
+                )}
                 {isInMemo && (
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 font-bold flex items-center gap-1 shadow-xs">
                         <Brain size={11} />
@@ -912,6 +965,21 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
             >
                 {renderContentWithFeatures()}
             </div>
+        )}
+
+        {/* คำนิยาม (กดที่คำที่ขีดเส้นประ) */}
+        {activeTab === 'text' && termInfo && (
+          <div className="mt-3 p-3 rounded-xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-sm font-sans flex items-start gap-2">
+            <div className="flex-1 min-w-0">
+              <div className="text-slate-800 dark:text-slate-100 leading-relaxed">
+                <span className="font-bold">“{termInfo.term}”</span> {termInfo.definition}
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">นิยามใน มาตรา {termInfo.source}</div>
+            </div>
+            <button type="button" onClick={() => setTermInfo(null)} className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer" title="ปิด">
+              <X size={14} />
+            </button>
+          </div>
         )}
 
         {/* Action Bar */}
