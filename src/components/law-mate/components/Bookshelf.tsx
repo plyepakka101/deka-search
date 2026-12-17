@@ -1,5 +1,5 @@
 
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { LawBook } from '../types';
 import { Book, ChevronRight, Library, Brain, RotateCw } from 'lucide-react';
 import { getLocalItems } from '../services/memorizeService';
@@ -26,9 +26,16 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, onSelectBook }) => 
   // จำนวนมาตรารู้เมื่อเคยเปิดเล่มนั้นแล้ว (ไม่โหลดทุกเล่มเพียงเพื่อนับ)
   const getLawCount = (bookId: string) => getBookSectionCount(bookId);
 
-  const getMemoCount = (bookId: string) => {
-    return memoItems.filter(i => i.bookId === bookId || i.deckId === `deck-${bookId}` || i.sectionId.startsWith(`${bookId}-`)).length;
-  };
+  const memoCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of memoItems) {
+      const bookId = item.bookId || item.deckId.replace(/^deck-/, '');
+      if (bookId) counts.set(bookId, (counts.get(bookId) || 0) + 1);
+    }
+    return counts;
+  }, [memoItems]);
+
+  const getMemoCount = (bookId: string) => memoCounts.get(bookId) || 0;
 
   return (
     <div className="max-w-4xl mx-auto pb-12 animate-in fade-in zoom-in duration-300">
