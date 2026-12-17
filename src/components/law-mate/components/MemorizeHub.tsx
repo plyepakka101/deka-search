@@ -11,7 +11,7 @@ import {
   saveDeck, deleteDeck, removeItem, addSectionToDeck, onMemorizeDataChanged,
   sortMemoItems
 } from '../services/memorizeService';
-import { getLaws, getBooks } from '../services/dataService';
+import { getLaws, getBooks, ensureAllBooksLoaded } from '../services/dataService';
 import { formatNextReview } from '../services/srsEngine';
 import { thaiToArabic } from '../utils/textUtils';
 import { sortSectionsAscending } from '@/utils/sectionSort';
@@ -86,12 +86,20 @@ export const MemorizeHub: React.FC<MemorizeHubProps> = ({ settings }) => {
   useEffect(() => {
     reloadData();
     setAllLaws(getLaws());
-    return onMemorizeDataChanged(() => {
+    // หน้าท่องจำต้องรู้จักมาตราจากทุกเล่ม: โหลดเล่มที่ยังไม่มี (ใช้แคชรายเล่ม) แล้วรีเฟรชรายการ
+    let cancelled = false;
+    ensureAllBooksLoaded().then(() => {
+      if (cancelled) return;
+      setAllLaws(getLaws());
+      reloadData();
+    });
+    const offChanged = onMemorizeDataChanged(() => {
       setDecks(getLocalDecks());
       setItems(getLocalItems());
       setDueItems(getLocalDueItems());
       setStats(getMemorizeStats());
     });
+    return () => { cancelled = true; offChanged(); };
   }, []);
 
   const handleCreateDeck = async (e: React.FormEvent) => {

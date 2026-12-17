@@ -140,10 +140,11 @@ export interface AppSettings {
 export interface LawBook {
   id: string;
   name: string;
-  content: string;
+  content?: string; // มีเฉพาะตอนดึงรายเล่ม (ไม่เก็บในรายชื่อเล่ม)
   abbreviation: string;
   description?: string;
   color: string; // Tailwind color class pattern
   sourceUrl?: string;
   lastUpdated?: string;
+  updatedAt?: string; // ใช้เป็นเวอร์ชันของแคชรายเล่ม
 }

@@ -1,17 +1,17 @@
 
 import React, { useMemo, useState } from 'react';
-import { LawBook, LawSection } from '../types';
+import { LawBook } from '../types';
 import { Book, ChevronRight, Library, Brain, RotateCw } from 'lucide-react';
 import { getLocalItems } from '../services/memorizeService';
-import { initLawsData } from '../services/dataService';
+import { initLawsData, getBookSectionCount } from '../services/dataService';
+import { ReadProgress } from './ReadProgress';
 
 interface BookshelfProps {
   books: LawBook[];
-  laws: LawSection[];
   onSelectBook: (bookId: string) => void;
 }
 
-export const Bookshelf: React.FC<BookshelfProps> = ({ books, laws, onSelectBook }) => {
+export const Bookshelf: React.FC<BookshelfProps> = ({ books, onSelectBook }) => {
   const memoItems = getLocalItems();
   const [isRefreshing, setIsRefreshing] = useState(false);
   
@@ -24,14 +24,8 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, laws, onSelectBook 
     }
   };
   
-  // Precompute counts once; avoid filtering the full arrays for every book card.
-  const lawCounts = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const law of laws) {
-      if (law.bookId) counts.set(law.bookId, (counts.get(law.bookId) || 0) + 1);
-    }
-    return counts;
-  }, [laws]);
+  // จำนวนมาตรารู้เมื่อเคยเปิดเล่มนั้นแล้ว (ไม่โหลดทุกเล่มเพียงเพื่อนับ)
+  const getLawCount = (bookId: string) => getBookSectionCount(bookId);
 
   const memoCounts = useMemo(() => {
     const counts = new Map<string, number>();
@@ -42,7 +36,6 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, laws, onSelectBook 
     return counts;
   }, [memoItems]);
 
-  const getLawCount = (bookId: string) => lawCounts.get(bookId) || 0;
   const getMemoCount = (bookId: string) => memoCounts.get(bookId) || 0;
 
   return (
@@ -89,11 +82,14 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, laws, onSelectBook 
                     <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 font-sans leading-relaxed">
                         {book.description}
                     </p>
+                    <ReadProgress bookId={book.id} className="mb-3" />
                     <div className="flex items-center gap-2.5 text-xs text-slate-400 font-medium">
-                        <span className="flex items-center">
-                          <Book size={12} className="mr-1" />
-                          <span>{count} มาตรา</span>
-                        </span>
+                        {count !== undefined && (
+                          <span className="flex items-center">
+                            <Book size={12} className="mr-1" />
+                            <span>{count} มาตรา</span>
+                          </span>
+                        )}
                         {getMemoCount(book.id) > 0 && (
                           <span className="flex items-center text-purple-700 dark:text-purple-300 font-semibold bg-purple-50 dark:bg-purple-950/60 px-2.5 py-0.5 rounded-full border border-purple-200/50 dark:border-purple-800/50">
                             <Brain size={11} className="mr-1 text-purple-600 dark:text-purple-400" />

@@ -21,6 +21,7 @@ import { useBookmarks, BookmarkItem } from "@/hooks/useBookmarks";
 import BookmarkButton from "@/components/BookmarkButton";
 import {
   initLawsData,
+  ensureAllBooksLoaded,
   getLaws,
   getNotes,
   saveNote,
@@ -137,6 +138,7 @@ export default function BookmarksPage() {
     if (isLawsLoaded) return;
     try {
       await initLawsData();
+      await ensureAllBooksLoaded();
       await syncAdminImportantSections();
       const allNotes = getNotes();
       setNotes(allNotes);

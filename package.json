@@ -14,6 +14,7 @@
     "@libsql/client": "^0.17.4",
     "@prisma/adapter-libsql": "^6.19.3",
     "@prisma/client": "^6.19.3",
+    "@tanstack/react-virtual": "^3.13.12",
     "@travisvn/edge-tts": "^1.0.2",
     "cheerio": "^1.2.0",
     "framer-motion": "^12.40.0",
