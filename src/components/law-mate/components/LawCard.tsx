@@ -1,9 +1,11 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useSyncExternalStore } from 'react';
 import { LawSection, UserNote, AppSettings, TextHighlight } from '../types';
 import { getOriginalLaw, getBooks } from '../services/dataService';
-import { BookOpen, Edit, Save, Trash2, ExternalLink, Star, Share2, Volume2, Square, Scale, History, Search, Highlighter, X, Brain, Play, GraduationCap, ChevronRight, Folder, Check } from 'lucide-react';
+import { BookOpen, Edit, Save, Trash2, ExternalLink, Star, Share2, Volume2, Square, Scale, History, Search, Highlighter, X, Brain, Play, GraduationCap, ChevronRight, Folder, Check, Circle, CheckCircle2, Workflow } from 'lucide-react';
 import { SECTION_REF_REGEX, thaiToArabic, createHighlightRegex } from '../utils/textUtils';
 import { DiffView } from './DiffView';
+import { classifyLines } from '../utils/lawLayout';
+import { isSectionRead, toggleSectionRead, subscribeRead, getReadVersion } from '../services/readService';
 import { MemorizePlayer } from './MemorizePlayer';
 import { normalizeLawTextForTTS } from '@/lib/lawPhonetics';
 import {
@@ -36,6 +38,10 @@ type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink' | 'red';
 
 export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNote, onDeleteLaw, onNavigateToSection, onNavigateToLawId, officialUrl, searchQuery }) => {
   const [isEditingNote, setIsEditingNote] = useState(false);
+  // แท็บในการ์ด: ตัวบท / แผนผัง / โน้ต
+  const [activeTab, setActiveTab] = useState<'text' | 'diagram' | 'note'>('text');
+  useSyncExternalStore(subscribeRead, getReadVersion, () => 0);
+  const isRead = isSectionRead(law.id);
   const initialNoteText = (note && note.text) ? note.text : '';
   const [noteText, setNoteText] = useState(initialNoteText);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -596,6 +602,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
       const text = law.content;
       const highlights = note?.textHighlights || [];
       const paragraphs = text.split('\n');
+      const { infos: lineInfos, paraCount } = classifyLines(paragraphs);
       
       let globalOffset = 0;
 
@@ -709,21 +716,19 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
 
           globalOffset += paraText.length + 1; // +1 for newline
 
+          const info = lineInfos[pIndex];
+          const isSub = info.kind === 'sub';
           return (
-            <p key={pIndex} data-index={pIndex} className="indent-8 md:indent-10 mb-2 text-justify break-words whitespace-pre-wrap relative">
-                {pIndex === 0 && (
-                    <span 
-                      className={`law-section-prefix font-bold inline mr-3 ${onNavigateToLawId || onNavigateToSection ? 'cursor-pointer hover:underline text-indigo-700 dark:text-indigo-300' : ''}`}
-                      onClick={() => {
-                        if (onNavigateToLawId) {
-                          onNavigateToLawId(law.id, law.bookId as string);
-                        } else if (onNavigateToSection && law.sectionNumber) {
-                          onNavigateToSection(law.sectionNumber as string);
-                        }
-                      }}
-                    >
-                     มาตรา {law.sectionNumber}
-                     {law.title ? <span className="text-sm font-normal text-slate-500 dark:text-slate-400 ml-1.5">({law.title})</span> : null}
+            <p
+              key={pIndex}
+              data-index={pIndex}
+              className={`${isSub ? '' : 'indent-8 md:indent-10'} mb-2 text-justify break-words whitespace-pre-wrap relative`}
+              style={isSub ? { paddingLeft: '2.25rem', textIndent: '-1.5rem' } : undefined}
+            >
+                {/* ป้ายวรรค (เฉพาะมาตราที่มีหลายวรรค) — ใช้ class เดียวกับ prefix เพื่อให้ตำแหน่งไฮไลต์ไม่เลื่อน */}
+                {!isSub && paraCount > 1 && (
+                    <span className="law-section-prefix inline-block align-middle mr-2 px-2 py-0.5 rounded-full border border-indigo-400/70 text-indigo-700 dark:text-indigo-300 text-[11px] font-sans font-medium leading-none select-none" style={{ textIndent: 0 }}>
+                      วรรค {info.paraNo}
                     </span>
                 )}
                 {renderSegments}
@@ -779,9 +784,20 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
           </div>
       )}
 
-      {/* Minimal Header for Actions & Metadata */}
-      <div className={`px-6 pt-4 flex justify-between items-start transition-colors ${isHighlighted ? 'bg-yellow-50/30 dark:bg-yellow-900/10' : ''}`}>
+      {/* Header band: เลขมาตรา + ชื่อเรื่อง, ดาว, แท็บ */}
+      <div className={`px-4 md:px-6 pt-3 rounded-t-2xl border-b transition-colors ${isHighlighted ? 'bg-yellow-200/70 dark:bg-yellow-900/30 border-yellow-300/70 dark:border-yellow-800/50' : 'bg-amber-100/80 dark:bg-amber-950/30 border-amber-200/70 dark:border-amber-900/40'}`}>
+      <div className="flex justify-between items-start">
         <div className="flex-1 min-w-0 mr-4">
+           <div
+             className={`flex items-baseline gap-2 flex-wrap font-sans mb-1 ${onNavigateToLawId || onNavigateToSection ? 'cursor-pointer' : ''}`}
+             onClick={() => {
+               if (onNavigateToLawId) onNavigateToLawId(law.id, law.bookId as string);
+               else if (onNavigateToSection && law.sectionNumber) onNavigateToSection(law.sectionNumber as string);
+             }}
+           >
+             <span className="text-lg font-bold text-slate-900 dark:text-slate-50">มาตรา {law.sectionNumber}</span>
+             {law.title ? <span className="text-sm font-medium text-slate-600 dark:text-slate-300">{law.title}</span> : null}
+           </div>
            <div className="flex items-center space-x-2 flex-wrap gap-y-1">
                 {law.category && (
                     <span className="text-gray-500 dark:text-gray-400 text-xs font-medium truncate font-sans">
@@ -840,10 +856,35 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
            )}
         </div>
       </div>
+
+      {/* Tabs */}
+      <div className="flex items-end gap-1 mt-2 font-sans -mb-px">
+        {([
+          { id: 'text', label: 'ตัวบท' },
+          { id: 'diagram', label: 'แผนผัง' },
+          { id: 'note', label: 'โน้ต' },
+        ] as const).map(t => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setActiveTab(t.id)}
+            className={`relative px-4 py-1.5 text-sm rounded-t-xl border border-b-0 transition-colors cursor-pointer ${
+              activeTab === t.id
+                ? 'bg-white dark:bg-slate-900 border-slate-300/80 dark:border-slate-700 text-slate-900 dark:text-white font-semibold'
+                : 'bg-transparent border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+            }`}
+          >
+            {t.label}
+            {t.id === 'note' && hasNoteContent && <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-indigo-500" />}
+          </button>
+        ))}
+      </div>
+      </div>
       
       {/* Main Content */}
-      <div className={`px-4 md:px-8 pb-6 pt-2 ${isHighlighted ? 'bg-yellow-50/10 dark:bg-yellow-900/5' : ''}`}>
+      <div className={`px-4 md:px-8 pb-6 pt-4 ${isHighlighted ? 'bg-yellow-50/10 dark:bg-yellow-900/5' : ''}`}>
         
+        {activeTab === 'text' && (<>
         {/* Diff Toggle Bar */}
         {hasChanges && (
             <div className="mb-4 flex items-center justify-end">
@@ -875,8 +916,17 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
 
         {/* Action Bar */}
         <div className="flex flex-wrap items-center gap-2 mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 font-sans">
+          <button
+            type="button"
+            onClick={() => toggleSectionRead(law.id)}
+            aria-pressed={isRead}
+            className={`flex items-center space-x-1.5 text-xs sm:text-sm px-3 py-1.5 rounded-xl border transition-all duration-200 cursor-pointer ${isRead ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border-emerald-300/70 dark:border-emerald-800' : 'text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-800'}`}
+          >
+            {isRead ? <CheckCircle2 size={16} /> : <Circle size={16} />}
+            <span>{isRead ? 'อ่านแล้ว' : 'ติ๊กว่าอ่านแล้ว'}</span>
+          </button>
           <button 
-            onClick={() => setIsEditingNote(!isEditingNote)}
+            onClick={() => { setActiveTab('note'); setIsEditingNote(true); }}
             className={`flex items-center space-x-1 text-xs sm:text-sm px-3 py-1.5 rounded-xl transition-all duration-200 hover:scale-105 active:scale-95 cursor-pointer ${isEditingNote || hasNoteContent ? 'text-indigo-700 bg-indigo-50 border border-indigo-200/60 dark:text-indigo-300 dark:bg-indigo-950/60 dark:border-indigo-800/60 font-semibold' : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800'}`}
           >
             <Edit size={15} />
@@ -1030,9 +1080,11 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
           )}
         </div>
 
+        </>)}
+
         {/* Note Editor Area */}
-        {(isEditingNote || hasNoteContent) && (
-          <div className={`mt-4 ${isEditingNote ? 'block' : hasNoteContent ? 'block' : 'hidden'}`}>
+        {activeTab === 'note' && (
+          <div className="mt-1">
             {isEditingNote ? (
               <div className="space-y-2">
                 <textarea
@@ -1060,7 +1112,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
                   </button>
                 </div>
               </div>
-            ) : (
+            ) : hasNoteContent ? (
               <div 
                 onClick={() => setIsEditingNote(true)}
                 className="bg-amber-50/60 dark:bg-amber-950/20 p-4 rounded-2xl border border-amber-200/80 dark:border-amber-800/40 cursor-pointer hover:bg-amber-100/60 dark:hover:bg-amber-900/30 transition-all duration-200 hover:shadow-xs group relative shadow-2xs"
@@ -1071,12 +1123,32 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
                  </div>
                  <span className="absolute top-2 right-2 opacity-0 group-hover:opacity-100 text-xs text-amber-800 bg-amber-200/80 dark:bg-amber-800 dark:text-amber-100 px-2 py-0.5 rounded-md font-sans transition-opacity">แก้ไข</span>
               </div>
+            ) : (
+              <div className="py-6 text-center font-sans">
+                <p className="text-sm text-slate-500 dark:text-slate-400 mb-3">จดจุดที่ชอบออกสอบ หรือมาตราที่ต้องอ่านคู่กัน เก็บไว้ในเครื่องนี้</p>
+                <button
+                  type="button"
+                  onClick={() => setIsEditingNote(true)}
+                  className="inline-flex items-center gap-1.5 text-sm px-4 py-1.5 rounded-xl border border-slate-300 dark:border-slate-600 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 cursor-pointer"
+                >
+                  <Edit size={14} /> จดโน้ต
+                </button>
+              </div>
             )}
           </div>
         )}
 
+        {/* Diagram tab */}
+        {activeTab === 'diagram' && (
+          <div className="py-8 text-center font-sans text-slate-500 dark:text-slate-400">
+            <Workflow size={28} className="mx-auto mb-2 text-slate-400" />
+            <p className="text-sm font-medium text-slate-700 dark:text-slate-300">แผนผังตัวบทของมาตรานี้ยังไม่มี</p>
+            <p className="text-xs mt-1">กำลังพัฒนา — จะแยกเงื่อนไขและผลของแต่ละวรรคให้เห็นเป็นภาพ</p>
+          </div>
+        )}
+
         {/* Linked Decisions Area */}
-        {linkedDecisions.length > 0 && showLinkedDecisions && (
+        {activeTab === 'text' && linkedDecisions.length > 0 && showLinkedDecisions && (
           <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800">
             <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300 mb-3 flex items-center">
               <span className="mr-1.5">📌</span> ฎีกาที่น่าสนใจในมาตรานี้
@@ -1116,7 +1188,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
         )}
 
         {/* Related Exam Questions Area */}
-        {showRelatedExams && (
+        {activeTab === 'text' && showRelatedExams && (
           <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800 animate-in fade-in duration-200">
             <div className="flex items-center justify-between mb-3">
               <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 font-sans">
