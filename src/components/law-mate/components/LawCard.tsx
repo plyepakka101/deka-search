@@ -765,7 +765,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
             >
                 {/* ป้ายวรรค (เฉพาะมาตราที่มีหลายวรรค) — ใช้ class เดียวกับ prefix เพื่อให้ตำแหน่งไฮไลต์ไม่เลื่อน */}
                 {!isSub && paraCount > 1 && (
-                    <span className="law-section-prefix inline-block align-middle mr-2 px-2 py-0.5 rounded-full border border-indigo-400/70 text-indigo-700 dark:text-indigo-300 text-[11px] font-sans font-medium leading-none select-none" style={{ textIndent: 0 }}>
+                    <span className="law-section-prefix inline-block align-middle mr-2 px-2 py-0.5 rounded-full border border-emerald-400/70 bg-white/60 dark:bg-transparent text-emerald-800 dark:text-emerald-300 text-[11px] font-sans font-medium leading-none select-none" style={{ textIndent: 0 }}>
                       วรรค {info.paraNo}
                     </span>
                 )}
@@ -782,12 +782,12 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
       id={`section-${law.id}`} 
       className={`relative bg-white dark:bg-slate-900 rounded-2xl shadow-2xs border overflow-visible mb-5 transition-all duration-300 hover:shadow-xs group/card 
         ${isHighlighted 
-            ? 'border-amber-400 ring-1 ring-amber-100 dark:border-amber-500/50 dark:ring-amber-900/20' 
+            ? 'border-emerald-300 ring-1 ring-emerald-100 dark:border-emerald-500/50 dark:ring-emerald-900/20' 
             : 'border-slate-200/80 dark:border-slate-800'}`}
     >
       {/* Highlight Indicator Strip */}
       {isHighlighted && (
-          <div className="absolute top-0 left-0 w-1.5 h-full bg-amber-400 dark:bg-amber-500 rounded-l-2xl"></div>
+          <div className="absolute top-0 left-0 w-1.5 h-full bg-emerald-300 dark:bg-emerald-500 rounded-l-2xl"></div>
       )}
 
       {/* Highlight Menu Popover */}
@@ -823,7 +823,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
       )}
 
       {/* Header band: เลขมาตรา + ชื่อเรื่อง, ดาว, แท็บ */}
-      <div className={`px-4 md:px-6 pt-3 rounded-t-2xl border-b transition-colors ${isHighlighted ? 'bg-yellow-200/70 dark:bg-yellow-900/30 border-yellow-300/70 dark:border-yellow-800/50' : 'bg-amber-100/80 dark:bg-amber-950/30 border-amber-200/70 dark:border-amber-900/40'}`}>
+      <div className={`px-4 md:px-6 pt-3 rounded-t-2xl border-b transition-colors ${isHighlighted ? 'bg-emerald-100/90 dark:bg-emerald-900/30 border-emerald-200 dark:border-emerald-800/50' : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-100 dark:border-emerald-900/40'}`}>
       <div className="flex justify-between items-start">
         <div className="flex-1 min-w-0 mr-4">
            <div
@@ -855,7 +855,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
                         setActiveTab('text');
                         if (!showRelatedExams) void handleToggleRelatedExams();
                       }}
-                      className="text-[10px] px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold flex items-center gap-1 shadow-xs cursor-pointer hover:bg-indigo-200 dark:hover:bg-indigo-900"
+                      className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 font-bold flex items-center gap-1 shadow-xs cursor-pointer hover:bg-emerald-200 dark:hover:bg-emerald-900"
                       title="ดูข้อสอบที่อ้างมาตรานี้"
                     >
                         <GraduationCap size={11} />
@@ -896,7 +896,7 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
         <div className="flex space-x-2">
             <button 
                 onClick={toggleHighlight}
-                className={`p-1 transition-all duration-200 hover:scale-110 active:scale-90 ${isHighlighted ? 'text-yellow-500' : 'text-gray-300 dark:text-gray-600 hover:text-yellow-400'}`}
+                className={`p-1 transition-all duration-200 hover:scale-110 active:scale-90 ${isHighlighted ? 'text-emerald-500' : 'text-gray-300 dark:text-gray-600 hover:text-emerald-400'}`}
                 title={isHighlighted ? "เลิกเน้นข้อความ" : "เน้นข้อความสำคัญ"}
             >
                 <Star size={20} fill={isHighlighted ? "currentColor" : "none"} />
@@ -923,19 +923,19 @@ export const LawCard: React.FC<LawCardProps> = ({ law, note, settings, onSaveNot
             onClick={() => setActiveTab(t.id)}
             className={`relative px-4 py-1.5 text-sm rounded-t-xl border border-b-0 transition-colors cursor-pointer ${
               activeTab === t.id
-                ? 'bg-white dark:bg-slate-900 border-slate-300/80 dark:border-slate-700 text-slate-900 dark:text-white font-semibold'
-                : 'bg-transparent border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+                ? 'bg-white dark:bg-slate-900 border-emerald-200 dark:border-emerald-800/60 text-slate-900 dark:text-white font-semibold'
+                : 'bg-transparent border-transparent text-emerald-900/70 dark:text-emerald-200/70 hover:text-emerald-950 dark:hover:text-emerald-100'
             }`}
           >
             {t.label}
-            {t.id === 'note' && hasNoteContent && <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-indigo-500" />}
+            {t.id === 'note' && hasNoteContent && <span className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />}
           </button>
         ))}
       </div>
       </div>
       
       {/* Main Content */}
-      <div className={`px-4 md:px-8 pb-6 pt-4 ${isHighlighted ? 'bg-yellow-50/10 dark:bg-yellow-900/5' : ''}`}>
+      <div className={`px-4 md:px-8 pb-6 pt-4 ${isHighlighted ? 'bg-emerald-50/30 dark:bg-emerald-900/5' : ''}`}>
         
         {activeTab === 'text' && (<>
         {/* Diff Toggle Bar */}
