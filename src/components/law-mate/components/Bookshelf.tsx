@@ -4,6 +4,7 @@ import { LawBook } from '../types';
 import { Book, ChevronRight, Library, Brain, RotateCw } from 'lucide-react';
 import { getLocalItems } from '../services/memorizeService';
 import { initLawsData, getBookSectionCount } from '../services/dataService';
+import { ReadProgress } from './ReadProgress';
 
 interface BookshelfProps {
   books: LawBook[];
@@ -81,6 +82,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, onSelectBook }) => 
                     <p className="text-xs text-slate-500 dark:text-slate-400 mb-3 font-sans leading-relaxed">
                         {book.description}
                     </p>
+                    <ReadProgress bookId={book.id} className="mb-3" />
                     <div className="flex items-center gap-2.5 text-xs text-slate-400 font-medium">
                         {count !== undefined && (
                           <span className="flex items-center">

@@ -10,6 +10,7 @@ import { Home, Search, BookMarked, PlusSquare, Scale, ExternalLink, List, Star, 
 import { thaiToArabic } from './utils/textUtils';
 import { searchLaws } from './utils/searchIndex';
 import { VirtualList, VirtualListControl } from './components/VirtualList';
+import { ReadProgress } from './components/ReadProgress';
 import { sortSectionsAscending } from '@/utils/sectionSort';
 
 import FontSizeController from '@/components/FontSizeController';
@@ -435,6 +436,7 @@ const App: React.FC = () => {
                                         <span>ข้อมูล ณ วันที่ {activeBook.lastUpdated}</span>
                                     </div>
                                 )}
+                                <ReadProgress bookId={activeBook.id} className="mt-2 max-w-xs" />
                              </div>
                              
                               <div className="flex items-center gap-2">
@@ -595,7 +597,7 @@ const App: React.FC = () => {
         </main>
 
         {/* Mobile Bottom Navigation */}
-        <nav className="md:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 flex justify-around items-center px-2 pb-safe z-30 shadow-[0_-4px_6px_-1px_rgba(0,0,0,0.05)]">
+        <nav className="md:hidden fixed bottom-3 left-3 right-3 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-2 border-slate-800/90 dark:border-slate-600 rounded-3xl flex justify-around items-center px-2 pb-safe z-30 shadow-lg">
             {activeBookId ? (
                 <>
                     <NavItem targetView={ViewState.HOME} icon={Home} label="เนื้อหา" />
