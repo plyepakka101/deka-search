@@ -1,7 +1,9 @@
 
 import React, { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useSession } from 'next-auth/react';
 import { LawBook } from '../types';
-import { Book, ChevronRight, Library, Brain, RotateCw } from 'lucide-react';
+import { Book, ChevronRight, Library, Brain, RotateCw, Workflow } from 'lucide-react';
 import { getLocalItems } from '../services/memorizeService';
 import { initLawsData, getBookSectionCount } from '../services/dataService';
 import { ReadProgress } from './ReadProgress';
@@ -12,6 +14,8 @@ interface BookshelfProps {
 }
 
 export const Bookshelf: React.FC<BookshelfProps> = ({ books, onSelectBook }) => {
+  const { data: session } = useSession();
+  const isAdmin = Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
   const memoItems = getLocalItems();
   const [isRefreshing, setIsRefreshing] = useState(false);
   
@@ -44,15 +48,27 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, onSelectBook }) => 
          <div className="bg-white dark:bg-slate-900 p-4 rounded-3xl shadow-xs border border-slate-200/80 dark:border-slate-800 mb-3">
             <Library size={44} className="text-indigo-600 dark:text-indigo-400" />
          </div>
-         <button
-           onClick={handleRefresh}
-           disabled={isRefreshing}
-           className="inline-flex items-center gap-1.5 px-3 py-1 text-xs text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 bg-white dark:bg-slate-900 rounded-full border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-indigo-300 transition-all cursor-pointer disabled:opacity-50"
-           title="ซิงค์และตรวจสอบกฎหมายใหม่จากฐานข้อมูล"
-         >
-           <RotateCw size={12} className={isRefreshing ? "animate-spin text-indigo-600" : ""} />
-           <span>{isRefreshing ? "กำลังซิงค์ข้อมูล..." : "ซิงค์ตัวบทล่าสุด"}</span>
-         </button>
+         <div className="flex items-center gap-2 flex-wrap justify-center">
+           <button
+             onClick={handleRefresh}
+             disabled={isRefreshing}
+             className="inline-flex items-center gap-1.5 px-3 py-1 text-xs text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 bg-white dark:bg-slate-900 rounded-full border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-indigo-300 transition-all cursor-pointer disabled:opacity-50"
+             title="ซิงค์และตรวจสอบกฎหมายใหม่จากฐานข้อมูล"
+           >
+             <RotateCw size={12} className={isRefreshing ? "animate-spin text-indigo-600" : ""} />
+             <span>{isRefreshing ? "กำลังซิงค์ข้อมูล..." : "ซิงค์ตัวบทล่าสุด"}</span>
+           </button>
+           {isAdmin && (
+             <Link
+               href="/admin/import-diagrams"
+               className="inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 rounded-full border border-emerald-200 dark:border-emerald-800 shadow-2xs transition-all"
+               title="นำเข้าไฟล์แผนผังตัวบท (.json)"
+             >
+               <Workflow size={12} />
+               <span>นำเข้าแผนผังตัวบท</span>
+             </Link>
+           )}
+         </div>
       </div>
       
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-2 gap-5 px-2">
@@ -63,9 +79,17 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, onSelectBook }) => 
           const colorStyle = isHex ? { backgroundColor: book.color } : {};
           
           return (
-            <button
+            <div
               key={book.id}
+              role="button"
+              tabIndex={0}
               onClick={() => onSelectBook(book.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectBook(book.id);
+                }
+              }}
               className="relative group flex flex-col bg-white dark:bg-slate-900 rounded-3xl shadow-2xs hover:shadow-md border border-slate-200/80 dark:border-slate-800 transition-all duration-300 overflow-hidden text-left h-full transform hover:-translate-y-0.5 cursor-pointer"
             >
               <div className={`h-2 w-full ${colorClass}`} style={colorStyle} />
@@ -96,6 +120,17 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, onSelectBook }) => 
                             <span>{getMemoCount(book.id)} ในชุดท่อง</span>
                           </span>
                         )}
+                        {isAdmin && (
+                          <Link
+                            href={`/admin/import-diagrams?bookId=${encodeURIComponent(book.id)}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 hover:bg-emerald-100 dark:hover:bg-emerald-900/60 px-2 py-0.5 rounded-full border border-emerald-200/70 dark:border-emerald-800/70 transition-colors"
+                            title={`นำเข้าแผนผังสำหรับ ${book.name}`}
+                          >
+                            <Workflow size={11} />
+                            <span>นำเข้าแผนผัง</span>
+                          </Link>
+                        )}
                     </div>
                  </div>
                  
@@ -103,7 +138,7 @@ export const Bookshelf: React.FC<BookshelfProps> = ({ books, onSelectBook }) => 
                     <ChevronRight size={22} />
                  </div>
               </div>
-            </button>
+            </div>
           );
         })}
       </div>

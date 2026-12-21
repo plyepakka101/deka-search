@@ -49,7 +49,13 @@ export default function ImportDiagramsPage() {
       if (booksRes.ok) {
         const list: BookMeta[] = await booksRes.json();
         setBooks(list);
-        if (!selectedBookId && list.length > 0) {
+        const paramBookId =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search).get('bookId')?.trim()
+            : '';
+        if (paramBookId && list.some((b) => b.id === paramBookId)) {
+          setSelectedBookId(paramBookId);
+        } else if (!selectedBookId && list.length > 0) {
           setSelectedBookId(list[0].id);
         }
       }

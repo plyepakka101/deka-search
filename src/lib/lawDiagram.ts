@@ -59,38 +59,52 @@ export function sanitizeDiagramItem(raw: unknown): LawSectionDiagram | null {
     const p = (pRaw && typeof pRaw === 'object' ? pRaw : {}) as Record<string, unknown>;
     const rawNodes = Array.isArray(p.nodes) ? p.nodes : [];
 
-    const nodes: DiagramNode[] = rawNodes.map((nRaw, nIdx) => {
+    const nodes: DiagramNode[] = [];
+    for (let nIdx = 0; nIdx < rawNodes.length; nIdx++) {
+      const nRaw = rawNodes[nIdx];
       const n = (nRaw && typeof nRaw === 'object' ? nRaw : {}) as Record<string, unknown>;
       const id = typeof n.id === 'string' && n.id.trim() ? n.id.trim() : `n-${pIdx + 1}-${nIdx + 1}`;
       const connectorText = typeof n.connectorText === 'string' ? n.connectorText.trim() : '';
 
       if (n.kind === 'group') {
         const rawItems = Array.isArray(n.items) ? n.items : [];
-        const items: DiagramSubItem[] = rawItems.map((sRaw, sIdx) => {
-          const s = (sRaw && typeof sRaw === 'object' ? sRaw : {}) as Record<string, unknown>;
-          return {
-            id: typeof s.id === 'string' && s.id.trim() ? s.id.trim() : `${id}-s${sIdx + 1}`,
-            kind: toLeafKind(s.kind),
-            text: typeof s.text === 'string' ? s.text.trim() : '',
-            connectorText: typeof s.connectorText === 'string' ? s.connectorText.trim() : '',
-          };
-        });
-        return {
-          id,
-          kind: 'group',
-          logic: n.logic === 'AND' ? 'AND' : 'OR',
-          connectorText,
-          items,
-        };
+        const items: DiagramSubItem[] = rawItems
+          .map((sRaw, sIdx) => {
+            const s = (sRaw && typeof sRaw === 'object' ? sRaw : {}) as Record<string, unknown>;
+            return {
+              id: typeof s.id === 'string' && s.id.trim() ? s.id.trim() : `${id}-s${sIdx + 1}`,
+              kind: toLeafKind(s.kind),
+              text: typeof s.text === 'string' ? s.text.trim() : '',
+              connectorText: typeof s.connectorText === 'string' ? s.connectorText.trim() : '',
+            };
+          })
+          .filter((item) => item.text.length > 0);
+        if (items.length > 0) {
+          nodes.push({
+            id,
+            kind: 'group',
+            logic: n.logic === 'AND' ? 'AND' : 'OR',
+            connectorText,
+            items,
+          });
+        }
+        continue;
       }
 
-      return {
+      const text = typeof n.text === 'string' ? n.text.trim() : '';
+      if (!text) continue;
+
+      nodes.push({
         id,
         kind: toLeafKind(n.kind),
-        text: typeof n.text === 'string' ? n.text.trim() : '',
+        text,
         connectorText,
-      };
-    });
+      });
+    }
+
+    if (nodes.length > 0) {
+      nodes[nodes.length - 1].connectorText = '';
+    }
 
     return {
       paragraphNumber: Number.isFinite(Number(p.paragraphNumber)) && Number(p.paragraphNumber) > 0

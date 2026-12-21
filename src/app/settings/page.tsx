@@ -29,7 +29,8 @@ import {
   Play,
   Bookmark,
   Brain,
-  FileText
+  FileText,
+  Workflow
 } from "lucide-react";
 import {
   getSettings,
@@ -866,6 +867,25 @@ export default function SettingsPage() {
                     </div>
                     <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                       เพิ่มหรืออัปเดตประมวลกฎหมายและ พ.ร.บ. สำคัญ
+                    </div>
+                  </div>
+                </div>
+              </Link>
+
+              <Link
+                href="/admin/import-diagrams"
+                className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 hover:border-teal-500 dark:hover:border-teal-500 bg-slate-50/50 dark:bg-slate-800/40 hover:bg-teal-50/30 dark:hover:bg-teal-950/20 transition-all group"
+              >
+                <div className="flex items-center gap-3">
+                  <div className="p-3 rounded-xl bg-teal-100 dark:bg-teal-900/50 text-teal-600 dark:text-teal-400 group-hover:scale-105 transition-transform">
+                    <Workflow className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-teal-600 transition-colors">
+                      นำเข้าแผนผังตัวบทกฎหมาย (JSON)
+                    </div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      อัปโหลดไฟล์แผนผังจาก Law Diagram Studio เข้าแต่ละฉบับกฎหมาย
                     </div>
                   </div>
                 </div>
