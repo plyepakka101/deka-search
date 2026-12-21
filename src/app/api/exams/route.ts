@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { prisma } from '@/lib/prisma';
 import { getExamCategories } from '@/lib/examCategories';
+import { resolveFullKeyIssues } from '@/utils/examParser';
 
 export async function GET(request: Request) {
   try {
@@ -79,7 +80,7 @@ export async function GET(request: Request) {
       success: true,
       questions: questions.map(q => ({
         ...q,
-        keyIssues: JSON.parse(q.keyIssues || '[]'),
+        keyIssues: resolveFullKeyIssues(JSON.parse(q.keyIssues || '[]'), q.officialAnswer),
         relatedSections: JSON.parse(q.relatedSections || '[]'),
         relatedDekas: JSON.parse(q.relatedDekas || '[]'),
       })),

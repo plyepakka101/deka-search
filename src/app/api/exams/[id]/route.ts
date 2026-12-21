@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { auth } from '@/auth';
 import { prisma } from '@/lib/prisma';
 import { getExamCategories, normalizeCategoryName } from '@/lib/examCategories';
+import { resolveFullKeyIssues } from '@/utils/examParser';
 
 async function requireAdmin() {
   const session = await auth();
@@ -24,7 +25,10 @@ export async function GET(
 
     const relatedDekas: string[] = JSON.parse(question.relatedDekas || '[]');
     const relatedSections = JSON.parse(question.relatedSections || '[]');
-    const keyIssues = JSON.parse(question.keyIssues || '[]');
+    const keyIssues = resolveFullKeyIssues(
+      JSON.parse(question.keyIssues || '[]'),
+      question.officialAnswer
+    );
 
     let matchedDecisions: any[] = [];
     if (relatedDekas.length > 0) {

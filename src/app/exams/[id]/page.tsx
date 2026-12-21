@@ -742,10 +742,10 @@ export default function ExamRoomPage() {
                             : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
                         }`}
                       >
-                        <div className="pt-0.5 text-emerald-600">
+                        <div className="pt-0.5 text-emerald-600 shrink-0">
                           {isChecked ? <CheckSquare size={18} /> : <Square size={18} />}
                         </div>
-                        <div className="flex-1 text-xs md:text-sm leading-relaxed">
+                        <div className="flex-1 text-xs md:text-sm leading-relaxed whitespace-pre-line break-words">
                           <span className="font-bold mr-1">ประเด็นที่ {idx + 1}:</span>
                           {issue}
                         </div>

@@ -964,10 +964,10 @@ export default function MockExamSimulationPage() {
                                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
                             }`}
                           >
-                            <div className="pt-0.5 text-emerald-600">
+                            <div className="pt-0.5 text-emerald-600 shrink-0">
                               {isChecked ? <CheckSquare size={16} /> : <Square size={16} />}
                             </div>
-                            <div className="flex-1">
+                            <div className="flex-1 leading-relaxed whitespace-pre-line break-words">
                               <span className="text-slate-500 font-bold mr-1">ประเด็นที่ {issueIdx + 1}:</span>
                               {issue}
                             </div>

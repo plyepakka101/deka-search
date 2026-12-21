@@ -123,29 +123,36 @@ export function extractSectionCitations(text: string): { law?: string; section: 
 
 /**
  * Extracts key issues (ประเด็นข้อกฎหมาย) from answer for Self-Evaluation checklist
+ * Preserves the full text of each issue without truncating with "..."
  */
 export function extractKeyIssues(answer: string): string[] {
   const issues: string[] = [];
-  
-  // 1. Check for sub-points like (ก), (ข), (ค) or (1), (2), (3)
+  if (!answer || !answer.trim()) return issues;
+
+  // 1. Check for sub-points like (ก), (ข), (ค) or (1), (2), (3) or 1., 2.
   const subPoints = answer.split(/(?=(?:^|\n)\s*(?:\([ก-ฮa-z0-9]+\)|\d+\.))/g);
   if (subPoints.length > 1) {
     for (const p of subPoints) {
-      const clean = p.trim();
+      const clean = p
+        .trim()
+        .replace(/^(?:\([ก-ฮa-z0-9]+\)|\d+\.)\s*/, '')
+        .replace(/\n+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
       if (clean.length > 10) {
-        // take first sentence or up to 120 chars
-        const firstSentence = clean.split('\n')[0].replace(/^\([ก-ฮa-z0-9]+\)\s*/, '');
-        issues.push(firstSentence.length > 100 ? firstSentence.substring(0, 97) + '...' : firstSentence);
+        issues.push(clean);
       }
     }
   }
 
-  // 2. If no subpoints, split by paragraphs or major concluding statements
+  // 2. If no subpoints, split by paragraphs (full text, no truncation)
   if (issues.length === 0) {
-    const paragraphs = answer.split('\n').map(p => p.trim()).filter(p => p.length > 20);
-    for (const para of paragraphs.slice(0, 4)) {
-      const summary = para.length > 110 ? para.substring(0, 107) + '...' : para;
-      issues.push(summary);
+    const paragraphs = answer
+      .split('\n')
+      .map(p => p.trim())
+      .filter(p => p.length > 20);
+    for (const para of paragraphs) {
+      issues.push(para);
     }
   }
 
@@ -155,6 +162,27 @@ export function extractKeyIssues(answer: string): string[] {
   }
 
   return issues;
+}
+
+/**
+ * Resolves full untruncated key issues for legacy exam questions whose stored
+ * keyIssues were truncated with "..." by an earlier parser version.
+ */
+export function resolveFullKeyIssues(
+  storedIssues: unknown,
+  officialAnswer?: string | null
+): string[] {
+  const list = Array.isArray(storedIssues)
+    ? storedIssues.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    : [];
+
+  const hasTruncated = list.some(item => item.trim().endsWith('...'));
+  if ((list.length === 0 || hasTruncated) && officialAnswer && officialAnswer.trim()) {
+    const fullIssues = extractKeyIssues(officialAnswer);
+    if (fullIssues.length > 0) return fullIssues;
+  }
+
+  return list;
 }
 
 /**
