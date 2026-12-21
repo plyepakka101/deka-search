@@ -211,9 +211,9 @@ export default function ImportDiagramsPage() {
         <div className="flex items-center justify-between flex-wrap gap-3">
           <div className="flex items-center gap-3">
             <Link
-              href="/laws"
+              href="/settings?tab=admin"
               className="p-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 transition-colors"
-              title="กลับไปหน้าตัวบทกฎหมาย"
+              title="กลับไปหน้าจัดการระบบ (Admin)"
             >
               <ChevronLeft className="w-5 h-5" />
             </Link>
