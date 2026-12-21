@@ -19,6 +19,34 @@ const NODE_KIND_STYLES: Record<DiagramNodeKind, string> = {
     'bg-[#f3effd] dark:bg-violet-950/45 border-[#6d28d9] dark:border-violet-500/70 text-[#4c1d95] dark:text-violet-200',
 };
 
+function toArabicDigits(str: string): string {
+  const thai = '๐๑๒๓๔๕๖๗๘๙';
+  return str.replace(/[๐-๙]/g, (d) => String(thai.indexOf(d)));
+}
+
+function renderSubsectionText(rawText: string, index: number) {
+  const text = (rawText || '(ว่าง)').trim();
+  const match = text.match(/^(\([๐-๙0-9]+\)|[ก-ฮ]\.)\s*([\s\S]*)$/);
+  if (match) {
+    return (
+      <>
+        <span className="font-bold text-teal-700 dark:text-emerald-400 mr-1.5">
+          {toArabicDigits(match[1])}
+        </span>
+        <span>{match[2]}</span>
+      </>
+    );
+  }
+  return (
+    <>
+      <span className="font-bold text-teal-700 dark:text-emerald-400 mr-1.5">
+        ({index + 1})
+      </span>
+      <span>{text}</span>
+    </>
+  );
+}
+
 export const LawDiagramView: React.FC<LawDiagramViewProps> = ({
   diagram,
   showLegend = true,
@@ -80,10 +108,51 @@ export const LawDiagramView: React.FC<LawDiagramViewProps> = ({
             <div className="flex flex-col items-center w-full">
               {para.nodes.map((node, nIdx) => {
                 const isLast = nIdx === para.nodes.length - 1;
+                const isSubList =
+                  node.kind === 'list' ||
+                  (node.kind === 'group' &&
+                    Array.isArray(node.items) &&
+                    node.items.length > 0 &&
+                    node.items.some((sub) => /^\([๐-๙0-9]+\)/.test((sub.text || '').trim())));
 
                 return (
                   <React.Fragment key={node.id || `${pIdx}-${nIdx}`}>
-                    {node.kind === 'group' ? (
+                    {isSubList ? (
+                      <div className="w-full flex flex-col gap-2 pl-6 relative">
+                        {(node.items || []).map((sub, sIdx, arr) => {
+                          const isFirstSub = sIdx === 0;
+                          const isLastSub = sIdx === arr.length - 1;
+                          return (
+                            <div
+                              key={sub.id || `${node.id}-l-${sIdx}`}
+                              className="relative w-full flex items-center"
+                            >
+                              {/* Vertical trunk line */}
+                              <span
+                                aria-hidden="true"
+                                className="absolute -left-[18px] w-[1.5px] bg-slate-700 dark:bg-slate-500"
+                                style={{
+                                  top: isFirstSub ? '0px' : '-8px',
+                                  bottom: isLastSub ? '50%' : '-8px',
+                                }}
+                              />
+                              {/* Horizontal branch tick */}
+                              <span
+                                aria-hidden="true"
+                                className="absolute -left-[18px] top-1/2 w-[14px] h-[1.5px] bg-slate-700 dark:bg-slate-500"
+                              />
+                              <div
+                                className={`w-full px-3.5 py-2.5 rounded-lg border-[1.5px] text-left text-sm leading-relaxed shadow-2xs ${
+                                  NODE_KIND_STYLES[sub.kind] || NODE_KIND_STYLES.condition
+                                }`}
+                              >
+                                {renderSubsectionText(sub.text, sIdx)}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : node.kind === 'group' ? (
                       <div
                         className="w-full grid gap-2.5 items-start"
                         style={{
@@ -120,7 +189,7 @@ export const LawDiagramView: React.FC<LawDiagramViewProps> = ({
                     ) : (
                       <div
                         className={`w-full px-3.5 py-2.5 rounded-lg border-[1.5px] text-center text-sm leading-relaxed shadow-2xs ${
-                          NODE_KIND_STYLES[node.kind] || NODE_KIND_STYLES.condition
+                          NODE_KIND_STYLES[node.kind as DiagramNodeKind] || NODE_KIND_STYLES.condition
                         }`}
                       >
                         {node.text || '(ว่าง)'}

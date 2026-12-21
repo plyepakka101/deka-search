@@ -11,7 +11,7 @@ export interface DiagramSubItem {
 
 export interface DiagramNode {
   id: string;
-  kind: DiagramNodeKind | 'group';
+  kind: DiagramNodeKind | 'group' | 'list';
   text?: string;
   connectorText?: string;
   logic?: 'AND' | 'OR';
@@ -66,7 +66,7 @@ export function sanitizeDiagramItem(raw: unknown): LawSectionDiagram | null {
       const id = typeof n.id === 'string' && n.id.trim() ? n.id.trim() : `n-${pIdx + 1}-${nIdx + 1}`;
       const connectorText = typeof n.connectorText === 'string' ? n.connectorText.trim() : '';
 
-      if (n.kind === 'group') {
+      if (n.kind === 'group' || n.kind === 'list') {
         const rawItems = Array.isArray(n.items) ? n.items : [];
         const items: DiagramSubItem[] = rawItems
           .map((sRaw, sIdx) => {
@@ -80,13 +80,22 @@ export function sanitizeDiagramItem(raw: unknown): LawSectionDiagram | null {
           })
           .filter((item) => item.text.length > 0);
         if (items.length > 0) {
-          nodes.push({
-            id,
-            kind: 'group',
-            logic: n.logic === 'AND' ? 'AND' : 'OR',
-            connectorText,
-            items,
-          });
+          if (n.kind === 'list') {
+            nodes.push({
+              id,
+              kind: 'list',
+              connectorText,
+              items,
+            });
+          } else {
+            nodes.push({
+              id,
+              kind: 'group',
+              logic: n.logic === 'AND' ? 'AND' : 'OR',
+              connectorText,
+              items,
+            });
+          }
         }
         continue;
       }
