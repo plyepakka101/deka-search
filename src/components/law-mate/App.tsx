@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
 import { ViewState, LawSection, UserNote, AppSettings, LawBook } from './types';
-import { getLaws, getNotes, saveNote, saveCustomLaw, deleteCustomLaw, getSettings, saveSettings, getBooks, initLawsData, syncAdminImportantSections, ensureBookLoaded, ensureAllBooksLoaded, isBookLoaded } from './services/dataService';
+import { getLaws, getNotes, saveNote, saveCustomLaw, deleteCustomLaw, getSettings, saveSettings, getBooks, initLawsData, syncAdminImportantSections, ensureBookLoaded, ensureAllBooksLoaded, isBookLoaded, didBookLoadFail, retryBook } from './services/dataService';
 import { LawCard } from './components/LawCard';
 import { LawEditor } from './components/LawEditor';
 import { TOCView } from './components/TOCView';
 import { Bookshelf } from './components/Bookshelf';
 import { MemorizeHub } from './components/MemorizeHub';
-import { Home, Search, BookMarked, PlusSquare, Scale, ExternalLink, List, Star, Library, ChevronLeft, Info, Loader2, Brain } from 'lucide-react';
+import { Home, Search, BookMarked, PlusSquare, Scale, ExternalLink, List, Star, Library, ChevronLeft, Info, Loader2, Brain, WifiOff, RefreshCw } from 'lucide-react';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { thaiToArabic } from './utils/textUtils';
 import { searchLaws } from './utils/searchIndex';
 import { VirtualList, VirtualListControl } from './components/VirtualList';
@@ -82,7 +83,13 @@ const App: React.FC = () => {
   useEffect(() => {
     if (activeBookId) void ensureBookLoaded(activeBookId);
   }, [activeBookId]);
-  const isActiveBookLoading = Boolean(activeBookId) && !isBookLoaded(activeBookId as string);
+  const isOnline = useOnlineStatus();
+  const activeBookFailed = Boolean(activeBookId) && didBookLoadFail(activeBookId as string);
+  const isActiveBookLoading = Boolean(activeBookId) && !isBookLoaded(activeBookId as string) && !activeBookFailed;
+  // กลับมาออนไลน์ → ลองโหลดเล่มที่ค้างอยู่ใหม่ และตรวจอัปเดตเบื้องหลัง
+  useEffect(() => {
+    if (isOnline && activeBookId && didBookLoadFail(activeBookId)) void retryBook(activeBookId);
+  }, [isOnline, activeBookId]);
 
   // Parse deep link for sharing
   const handledHashRef = useRef<string>('');
@@ -406,6 +413,12 @@ const App: React.FC = () => {
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-3xl mx-auto w-full md:p-6">
+        {!isOnline && (
+          <div role="status" className="sticky top-0 z-30 flex items-center justify-center gap-2 bg-emerald-50 dark:bg-emerald-950 text-emerald-900 dark:text-emerald-200 border-b border-emerald-200 dark:border-emerald-900 px-3 py-1.5 text-xs font-sans">
+            <WifiOff size={14} className="shrink-0" />
+            <span>ออฟไลน์ — ใช้ข้อมูลที่ดาวน์โหลดไว้ในเครื่อง การแก้ไขโน้ตยังบันทึกในเครื่อง</span>
+          </div>
+        )}
         
         {/* Mobile Header */}
         <header className="md:hidden bg-white/95 dark:bg-slate-900/95 backdrop-blur shadow-2xs sticky top-0 z-20 p-4 flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800">
@@ -559,7 +572,20 @@ const App: React.FC = () => {
             
             {(view === ViewState.HOME || view === ViewState.SEARCH || view === ViewState.NOTES || view === ViewState.HIGHLIGHTS) && (
               <>
-                {isActiveBookLoading && filteredLaws.length === 0 ? (
+                {activeBookFailed && filteredLaws.length === 0 ? (
+                  <div className="flex flex-col items-center justify-center py-20 px-6 text-center text-slate-600 dark:text-slate-300">
+                    <WifiOff className="w-8 h-8 text-emerald-600 mb-3" />
+                    <p className="text-sm font-semibold mb-1">เล่มนี้ยังไม่ได้ดาวน์โหลดไว้ในเครื่อง</p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">ต้องเชื่อมต่ออินเทอร์เน็ตเพื่อโหลดครั้งแรก (ตั้งค่า → ใช้งานออฟไลน์ เพื่อดาวน์โหลดทุกเล่มไว้ล่วงหน้า)</p>
+                    <button
+                      onClick={() => activeBookId && void retryBook(activeBookId)}
+                      disabled={!isOnline}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-semibold disabled:opacity-50"
+                    >
+                      <RefreshCw size={15} /> ลองโหลดอีกครั้ง
+                    </button>
+                  </div>
+                ) : isActiveBookLoading && filteredLaws.length === 0 ? (
                   <div className="flex flex-col items-center justify-center py-20 text-slate-500 dark:text-slate-400">
                     <Loader2 className="w-7 h-7 text-indigo-600 animate-spin mb-3" />
                     <p className="text-sm font-medium">กำลังโหลด {activeBook?.abbreviation || 'กฎหมายเล่มนี้'}...</p>

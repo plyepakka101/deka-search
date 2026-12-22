@@ -6,6 +6,11 @@ const withPWA = withPWAInit({
   dest: "public",
   disable: process.env.NODE_ENV === "development",
   register: true,
+  // จำหน้าที่เคยเปิดไว้ใช้ตอนออฟไลน์ (รวมหน้า /laws)
+  cacheOnFrontEndNav: true,
+  // ไม่รีโหลดหน้าเองตอนกลับมาออนไลน์ (กันโน้ตที่กำลังพิมพ์หาย)
+  reloadOnOnline: false,
+  fallbacks: { document: "/~offline" },
 });
 
 const securityHeaders = [
