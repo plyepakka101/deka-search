@@ -3,7 +3,7 @@ import FontPicker from '@/components/FontPicker';
 import { 
   Download, Upload, Settings as SettingsIcon, Monitor, Cloud, HardDrive, 
   Info, Volume2, CheckSquare, Square, FileText, Brain, Bookmark, 
-  BookOpen, AlertTriangle, X, Check, RefreshCw, FileCheck
+  BookOpen, AlertTriangle, X, Check, RefreshCw, FileCheck, WifiOff
 } from 'lucide-react';
 import { 
   exportData, 
@@ -11,8 +11,13 @@ import {
   inspectBackupData, 
   resetData, 
   DEFAULT_EXPORT_OPTIONS, 
-  ImportSummary 
+  ImportSummary,
+  downloadAllBooks,
+  getOfflineStatus,
+  requestPersistentStorage,
+  initLawsData
 } from '../services/dataService';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { AppSettings, ExportOptions } from '../types';
 
 interface SettingsViewProps {
@@ -23,6 +28,31 @@ interface SettingsViewProps {
 export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSettings }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+
+  // ใช้งานออฟไลน์
+  const isOnline = useOnlineStatus();
+  const [offline, setOffline] = useState(() => getOfflineStatus());
+  const [dlProgress, setDlProgress] = useState<{ done: number; total: number } | null>(null);
+  const [dlMessage, setDlMessage] = useState('');
+  useEffect(() => {
+    const refresh = () => setOffline(getOfflineStatus());
+    void initLawsData().then(refresh);
+    window.addEventListener('laws-data-updated', refresh);
+    return () => window.removeEventListener('laws-data-updated', refresh);
+  }, []);
+  const handleDownloadAll = async () => {
+    setDlMessage('');
+    setDlProgress({ done: 0, total: offline.total });
+    const persisted = await requestPersistentStorage();
+    const { failed, total } = await downloadAllBooks((done, t) => setDlProgress({ done, total: t }));
+    setDlProgress(null);
+    setOffline(getOfflineStatus());
+    setDlMessage(
+      failed > 0
+        ? `ดาวน์โหลดไม่สำเร็จ ${failed} จาก ${total} เล่ม ลองใหม่เมื่อมีสัญญาณดีขึ้น`
+        : `ดาวน์โหลดครบ ${total} เล่มแล้ว${persisted ? ' (ขอเก็บข้อมูลถาวรสำเร็จ)' : ''}`
+    );
+  };
 
   // Export options state
   const [exportOpts, setExportOpts] = useState<ExportOptions>(DEFAULT_EXPORT_OPTIONS);
@@ -275,6 +305,43 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ settings, onUpdateSe
 
 
 
+        </div>
+      </div>
+
+      {/* Offline */}
+      <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 overflow-hidden">
+        <div className="p-6 border-b border-gray-100 dark:border-gray-700 bg-gray-50/50 dark:bg-gray-800/50">
+           <h3 className="text-lg font-bold text-gray-800 dark:text-gray-100 flex items-center">
+              <WifiOff className="mr-2 text-emerald-600 dark:text-emerald-400" size={20} />
+              ใช้งานออฟไลน์
+           </h3>
+        </div>
+        <div className="p-6 space-y-4">
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            ดาวน์โหลดตัวบทกฎหมายทุกเล่มเก็บไว้ในเครื่อง เพื่ออ่านได้โดยไม่ต้องมีอินเทอร์เน็ต เมื่อกลับมาออนไลน์ แอปจะตรวจและอัปเดตเฉพาะเล่มที่มีการแก้ไขให้เอง
+          </p>
+          <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+            ดาวน์โหลดไว้แล้ว {offline.cached} / {offline.total} เล่ม
+            {offline.sections > 0 && <span className="font-normal text-gray-500 dark:text-gray-400"> ({offline.sections.toLocaleString('th-TH')} มาตรา)</span>}
+          </div>
+          {dlProgress && (
+            <div className="h-2 rounded-full bg-emerald-100 dark:bg-emerald-950 overflow-hidden" aria-label="ความคืบหน้าการดาวน์โหลด">
+              <div className="h-full bg-emerald-500 transition-all" style={{ width: `${dlProgress.total ? Math.round((dlProgress.done / dlProgress.total) * 100) : 0}%` }} />
+            </div>
+          )}
+          <button
+            onClick={handleDownloadAll}
+            disabled={!isOnline || dlProgress !== null || offline.total === 0}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold disabled:opacity-50"
+          >
+            <Download size={16} />
+            {dlProgress ? `กำลังดาวน์โหลด ${dlProgress.done}/${dlProgress.total}` : offline.cached >= offline.total && offline.total > 0 ? 'ตรวจและอัปเดตทุกเล่ม' : 'ดาวน์โหลดทุกเล่มไว้ใช้ออฟไลน์'}
+          </button>
+          {!isOnline && <p className="text-xs text-amber-700 dark:text-amber-400">ตอนนี้ออฟไลน์อยู่ ต้องเชื่อมต่ออินเทอร์เน็ตก่อนจึงจะดาวน์โหลดได้</p>}
+          {dlMessage && <p className="text-xs text-emerald-700 dark:text-emerald-400">{dlMessage}</p>}
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            บน iPhone/iPad แนะนำให้ติดตั้งแอปลงหน้าจอหลัก (แชร์ → เพิ่มไปยังหน้าจอโฮม) เพื่อให้ข้อมูลไม่ถูกลบง่าย
+          </p>
         </div>
       </div>
 

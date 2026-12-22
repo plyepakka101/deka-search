@@ -16,6 +16,7 @@ const loadedBooks = new Map<string, LawSection[]>(); // bookId -> มาตร�
 const loadedVersions = new Map<string, string>(); // bookId -> เวอร์ชัน (updatedAt) ที่โหลดอยู่
 const bookCounts = new Map<string, number>(); // bookId -> จำนวนมาตรา (รู้เมื่อเคยโหลดเล่มนั้น)
 const loadingBooks = new Map<string, Promise<void>>();
+const failedBooks = new Set<string>(); // เล่มที่โหลดไม่สำเร็จ (เช่น ออฟไลน์และยังไม่เคยดาวน์โหลด)
 let initPromise: Promise<void> | null = null;
 let isRevalidating = false;
 let lawsEpoch = 0; // เพิ่มค่าเมื่อข้อมูลเล่มเปลี่ยน เพื่อล้างผล memo ของ getLaws
@@ -172,15 +173,17 @@ async function fetchAndStoreBook(id: string, version: string): Promise<boolean> 
   try {
     // ใส่ v=เวอร์ชัน → URL เปลี่ยนเมื่อเนื้อหาเปลี่ยน เบราว์เซอร์/CDN แคชได้ยาว
     const res = await fetch(`/api/laws/books/${encodeURIComponent(id)}?v=${encodeURIComponent(version)}`);
-    if (!res.ok) return false;
+    if (!res.ok) { failedBooks.add(id); return false; }
     const book = await res.json();
     const laws = parseLaws(book.content || '', book.id, book.name);
     const v = bookVersion(book) || version;
     setBookLaws(id, v, laws);
+    failedBooks.delete(id);
     await idbPut(IDB_BOOK_PREFIX + id, { version: v, laws } satisfies CachedBookEntry);
     return true;
   } catch (err) {
-    console.error('Failed to fetch law book', id, err);
+    failedBooks.add(id);
+    if (typeof navigator === 'undefined' || navigator.onLine !== false) console.error('Failed to fetch law book', id, err);
     return false;
   }
 }
@@ -205,6 +208,7 @@ export const ensureBookLoaded = (id: string, force = false): Promise<void> => {
       }
     }
     if (await fetchAndStoreBook(id, wanted)) emitUpdated();
+    else if (!loadedBooks.has(id)) emitUpdated(); // แจ้งหน้าจอว่าโหลดไม่สำเร็จ (จะได้เลิกหมุน)
   })().finally(() => {
     loadingBooks.delete(id);
   });
@@ -218,6 +222,67 @@ export const ensureAllBooksLoaded = async (): Promise<void> => {
 };
 
 export const isBookLoaded = (id: string): boolean => loadedBooks.has(id);
+
+/** เล่มนี้โหลดไม่สำเร็จ (ไม่มีแคชและติดต่อเซิร์ฟเวอร์ไม่ได้) */
+export const didBookLoadFail = (id: string): boolean => failedBooks.has(id) && !loadedBooks.has(id);
+
+/** ลองโหลดเล่มใหม่ (หลังกลับมาออนไลน์) */
+export const retryBook = (id: string): Promise<void> => {
+  failedBooks.delete(id);
+  return ensureBookLoaded(id, true);
+};
+
+export interface OfflineStatus { total: number; cached: number; sections: number }
+
+/** จำนวนเล่มที่ดาวน์โหลดเก็บไว้ในเครื่องแล้ว (ใช้ได้ตอนออฟไลน์) */
+export const getOfflineStatus = (): OfflineStatus => {
+  let cached = 0;
+  let sections = 0;
+  for (const b of cachedBooks) {
+    const n = bookCounts.get(b.id);
+    if (n !== undefined && !failedBooks.has(b.id)) { cached++; sections += n; }
+  }
+  return { total: cachedBooks.length, cached, sections };
+};
+
+/**
+ * ดาวน์โหลดทุกเล่มเก็บไว้ในเครื่อง (ใช้ออฟไลน์) — เล่มที่เก็บไว้แล้วและเวอร์ชันตรงกับเซิร์ฟเวอร์จะไม่โหลดซ้ำ
+ * คืนจำนวนเล่มที่ล้มเหลว
+ */
+export const downloadAllBooks = async (
+  onProgress?: (done: number, total: number) => void
+): Promise<{ failed: number; total: number }> => {
+  const meta = await fetchMeta();
+  const books = meta ?? cachedBooks;
+  const total = books.length;
+  let done = 0;
+  let failed = 0;
+  onProgress?.(0, total);
+  const queue = [...books];
+  const worker = async () => {
+    for (let b = queue.shift(); b; b = queue.shift()) {
+      failedBooks.delete(b.id);
+      await ensureBookLoaded(b.id);
+      if (!loadedBooks.has(b.id)) failed++;
+      done++;
+      onProgress?.(done, total);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, total) }, worker));
+  emitUpdated();
+  return { failed, total };
+};
+
+/** ขอให้เบราว์เซอร์เก็บข้อมูลถาวร (ลดโอกาสโดนลบอัตโนมัติ โดยเฉพาะ iPad/iPhone) */
+export const requestPersistentStorage = async (): Promise<boolean> => {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) return false;
+    if (await navigator.storage.persisted()) return true;
+    return await navigator.storage.persist();
+  } catch {
+    return false;
+  }
+};
 
 /** จำนวนมาตราของเล่ม (undefined = ยังไม่เคยโหลดเล่มนี้) */
 export const getBookSectionCount = (id: string): number | undefined => bookCounts.get(id);
