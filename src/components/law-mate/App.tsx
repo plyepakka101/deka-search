@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback, useDeferredValue, useRef } from 'react';
+import { useSession } from 'next-auth/react';
 import { ViewState, LawSection, UserNote, AppSettings, LawBook } from './types';
 import { getLaws, getNotes, saveNote, saveCustomLaw, deleteCustomLaw, getSettings, saveSettings, getBooks, initLawsData, syncAdminImportantSections, ensureBookLoaded, ensureAllBooksLoaded, isBookLoaded, didBookLoadFail, retryBook } from './services/dataService';
 import { LawCard } from './components/LawCard';
@@ -20,6 +21,8 @@ import FontSizeController from '@/components/FontSizeController';
 const OFFICIAL_SOURCE_URL = 'https://searchlaw.ocs.go.th/council-of-state/#/public/doc/cGFqZ1lmZFpjSzUyM3BFY0Z2TVJ0Zz09';
 
 const App: React.FC = () => {
+  const { data: session } = useSession();
+  const isAdmin = Boolean((session?.user as { isAdmin?: boolean } | undefined)?.isAdmin);
   const [view, setView] = useState<ViewState>(ViewState.BOOKSHELF);
   const [activeBookId, setActiveBookId] = useState<string | null>(null);
   
@@ -383,7 +386,7 @@ const App: React.FC = () => {
                   { v: ViewState.SEARCH, l: 'ค้นหาในเล่ม', i: Search },
                   { v: ViewState.HIGHLIGHTS, l: 'มาตราสำคัญ', i: Star },
                   { v: ViewState.NOTES, l: 'บันทึกของฉัน', i: BookMarked },
-                  { v: ViewState.ADD, l: 'แก้ไข/เพิ่มเติม', i: PlusSquare },
+                  ...(isAdmin ? [{ v: ViewState.ADD, l: 'แก้ไข/เพิ่มเติม', i: PlusSquare }] : []),
                   ].map((item) => (
                   <button
                       key={item.v}
@@ -558,7 +561,7 @@ const App: React.FC = () => {
                 <MemorizeHub settings={settings} />
             )}
 
-            {view === ViewState.ADD && (
+            {view === ViewState.ADD && isAdmin && (
               <LawEditor 
                 initialBookId={activeBookId}
                 onSave={handleSaveLaw} 
